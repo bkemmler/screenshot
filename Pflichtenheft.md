@@ -144,7 +144,7 @@ gegen dieses Dokument und übergibt den Abnahmetest. Commits der Umsetzung trage
 | Nr. | Umsetzung durch | Status | Version | Commit | Abnahme durch Auftraggeber |
 |---|---|---|---|---|---|
 | M1 | Claude Opus 5.5 | abgeschlossen | 0.1.0 | `90c2485`, `9dba6b3` (F-03 neu) | abgenommen 2026-12-18 |
-| M2 | Claude Opus 5.5 | in Arbeit seit 2026-12-18 | 0.2.0 | offen | offen |
+| M2 | Claude Opus 5.5 | umgesetzt 2026-12-18, wartet auf Abnahme | 0.2.0 | `95f5a9a` | offen |
 | M3 | Claude Opus 5.5 | offen | | | |
 | M4 | Claude Opus 5.5 | offen | | | |
 | M5 | Claude Opus 5.5 | offen | 1.0.0 | | |
@@ -167,6 +167,23 @@ deckt der Abnahmetest des Auftraggebers ab.
 | Technik | `PySide6-Essentials` statt des vollen PySide6 (rund 300 MB kleiner, gleiche Lizenz). | bleibt |
 | Technik | Die Versionsnummer steht nur in `VERSION`; diese Datei muss in M2 mit ins Paket. | M2 |
 | Log | Die Logdatei wächst unbegrenzt, keine Rotation. | offen, bei Bedarf |
+
+### M2: Stand und Abweichungen
+
+Geprüft: 60 automatische Tests grün; die mit PyInstaller gebaute Linux-Fassung startet ohne
+Bildschirm und meldet Version 0.2.0 (Ordner 143 MB, Zip rund 87 MB); Workflow und die
+Tastenkürzel-Module für Windows und macOS von Fable 5.2 gegengelesen. Nicht geprüft: der Lauf
+des Workflows auf GitHub und alles auf Windows und macOS (Tastenkürzel, Auswahl-Overlay,
+Aufnahme, Freigabe unsignierter Programme). Das deckt der Abnahmetest des Auftraggebers ab.
+
+| Anforderung | Abweichung | Erledigt in |
+|---|---|---|
+| O-3 | macOS-Tastenkürzel mit echter Reservierung über Carbon `RegisterEventHotKey`, ohne Bedienungshilfen-Erlaubnis. Erkannt werden nur Kürzel, die ein anderes Programm exklusiv reserviert hat; Systemkürzel nicht. Seit macOS 15 sind Kürzel nur mit Option oder Option+Shift nicht erlaubt. | Bestätigung im Abnahmetest |
+| Plattform | Die Mac-Fassung läuft nur auf Apple Silicon ab macOS 14. Intel-Macs bräuchten einen zweiten Build. | Entscheidung nach O-1 |
+| Plattform | Die Linux-Fassung wird auf Ubuntu 22.04 gebaut und braucht glibc 2.35 oder neuer. | bleibt |
+| F-40 | Auf Windows und macOS löst das Kürzel beim Drücken aus, unter Linux beim Loslassen. | bleibt |
+| F-41 | Auf dem Mac bezeichnen Buchstaben Tastenpositionen der US-Belegung (`Y` ist auf deutscher Tastatur die Taste Z). | offen, bei Bedarf |
+| Build | Zusätzlich zum Tag gibt es einen manuellen Lauf, der die Zips ohne Release ablegt. Vor jedem Build laufen die Tests und ein Starttest der gebauten Fassung. | bleibt |
 
 ## 8. Offene Punkte und Risiken
 
