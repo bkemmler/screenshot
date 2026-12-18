@@ -1,6 +1,6 @@
 # Requirements specification `screenshot`
 
-As of 2026-12-18, document version 2 (translated to English, status per requirement added).
+As of 2026-12-18, document version 3 (renamed from `Pflichtenheft.md` to `REQUIREMENTS.md`, status symbols).
 Basis: the alignment of 2026-12-18 (questions Q1 to Q40) and the
 [feasibility report](Machbarkeit.md) (German).
 
@@ -8,9 +8,9 @@ Basis: the alignment of 2026-12-18 (questions Q1 to Q40) and the
 
 | Status | Meaning |
 |---|---|
-| open | not built yet, or built only in part |
-| implemented | built and checked by the development session; the client has not accepted it yet |
-| approved | accepted by the client in an acceptance test |
+| ⬜ open | not built yet, or built only in part |
+| 🔧 implemented | built and checked by the development session; the client has not accepted it yet |
+| ✅ approved | tested and accepted by the client in an acceptance test |
 
 A requirement becomes *approved* only when all of it is accepted. Where a part is already
 approved, the note says which. Acceptance on Windows and macOS is tracked per milestone in
@@ -39,66 +39,66 @@ step recorder, and none combines scrolling capture, video and an editor on Linux
 
 | No. | Requirement | Status | Note |
 |---|---|---|---|
-| F-01 | **Region:** the user drags a rectangle. The selection lies within one screen. `Esc` or a right click cancels. | approved | M1 |
-| F-02 | **Window:** on hover the window under the pointer is highlighted; a click captures it including its title bar. | implemented | M3 |
-| F-03 | **Fullscreen:** with several screens the user picks the screen with a click; the screen under the pointer is highlighted, `Esc` or a right click cancels. The capture shows the state at the moment of triggering. With a single screen the capture happens at once. (Changed on 2026-12-18 at the client's request; before: the screen under the pointer, without a click.) | approved | M1 |
-| F-04 | The mouse pointer is not visible in the images. | approved | M1 |
-| F-05 | After every capture the editor opens with the image, and the image is in the clipboard. | open | clipboard approved in M1; a plain preview window stands in for the editor until M4 |
+| F-01 | **Region:** the user drags a rectangle. The selection lies within one screen. `Esc` or a right click cancels. | ✅ approved | M1 |
+| F-02 | **Window:** on hover the window under the pointer is highlighted; a click captures it including its title bar. | 🔧 implemented | M3 |
+| F-03 | **Fullscreen:** with several screens the user picks the screen with a click; the screen under the pointer is highlighted, `Esc` or a right click cancels. The capture shows the state at the moment of triggering. With a single screen the capture happens at once. (Changed on 2026-12-18 at the client's request; before: the screen under the pointer, without a click.) | ✅ approved | M1 |
+| F-04 | The mouse pointer is not visible in the images. | ✅ approved | M1 |
+| F-05 | After every capture the editor opens with the image, and the image is in the clipboard. | ⬜ open | clipboard approved in M1; a plain preview window stands in for the editor until M4 |
 
 ### 3.2 Steps (step recorder)
 
 | No. | Requirement | Status | Note |
 |---|---|---|---|
-| F-10 | The Steps shortcut starts the region selection and then the recording at once. The same shortcut or the tray menu stops it. | implemented | M3 |
-| F-11 | While recording, the region has a visible frame. The frame does not appear in the images, and the application inside the region stays usable. | implemented | M3 |
-| F-12 | Every left or right click inside the region produces an image of the region. Clicks outside, keyboard input and scrolling produce none. | implemented | M3 |
-| F-13 | The image shows the state before the application reacts to the click. | implemented | M3 |
-| F-14 | The click position is marked with a ring and the running step number. Ring and number can be switched off separately in the settings. The mark must not make the clicked element unreadable. | implemented | M3, via `steps.ring` and `steps.number` in the settings file; dialog see F-51 |
-| F-15 | Stopping produces a final image without a mark. | implemented | M3 |
-| F-16 | Every recording lies in its own subfolder `YYYY-MM-DD_HH-MM-SS_steps/` with `001.png`, `002.png` … | implemented | M3 |
-| F-17 | After stopping, the editor opens. The recording appears as one entry in which the user pages through the images and edits each one. | open | M4 |
+| F-10 | The Steps shortcut starts the region selection and then the recording at once. The same shortcut or the tray menu stops it. | 🔧 implemented | M3 |
+| F-11 | While recording, the region has a visible frame. The frame does not appear in the images, and the application inside the region stays usable. | 🔧 implemented | M3 |
+| F-12 | Every left or right click inside the region produces an image of the region. Clicks outside, keyboard input and scrolling produce none. | 🔧 implemented | M3 |
+| F-13 | The image shows the state before the application reacts to the click. | 🔧 implemented | M3 |
+| F-14 | The click position is marked with a ring and the running step number. Ring and number can be switched off separately in the settings. The mark must not make the clicked element unreadable. | 🔧 implemented | M3, via `steps.ring` and `steps.number` in the settings file; dialog see F-51 |
+| F-15 | Stopping produces a final image without a mark. | 🔧 implemented | M3 |
+| F-16 | Every recording lies in its own subfolder `YYYY-MM-DD_HH-MM-SS_steps/` with `001.png`, `002.png` … | 🔧 implemented | M3 |
+| F-17 | After stopping, the editor opens. The recording appears as one entry in which the user pages through the images and edits each one. | ⬜ open | M4 |
 
 ### 3.3 Editor
 
 | No. | Requirement | Status | Note |
 |---|---|---|---|
-| F-20 | Tools: frame (rectangle), arrow, caption (text), number (numbered marker, counts up by itself), blur, crop. | open | M4 |
-| F-21 | Blur pixelates the area coarsely instead of softening it, so that text cannot be recovered. | open | M4 |
-| F-22 | Annotations stay movable, resizable and deletable while editing. | open | M4 |
-| F-23 | Undo and redo for all editing steps. | open | M4 |
-| F-24 | Per tool: colour from a fixed palette and line width or font size. The last choice is remembered. | open | M4 |
-| F-25 | "Copy" puts the edited image into the clipboard. | open | M4 |
-| F-26 | A strip shows the latest captures from the capture folder; a click opens the capture. | open | M4 |
+| F-20 | Tools: frame (rectangle), arrow, caption (text), number (numbered marker, counts up by itself), blur, crop. | ⬜ open | M4 |
+| F-21 | Blur pixelates the area coarsely instead of softening it, so that text cannot be recovered. | ⬜ open | M4 |
+| F-22 | Annotations stay movable, resizable and deletable while editing. | ⬜ open | M4 |
+| F-23 | Undo and redo for all editing steps. | ⬜ open | M4 |
+| F-24 | Per tool: colour from a fixed palette and line width or font size. The last choice is remembered. | ⬜ open | M4 |
+| F-25 | "Copy" puts the edited image into the clipboard. | ⬜ open | M4 |
+| F-26 | A strip shows the latest captures from the capture folder; a click opens the capture. | ⬜ open | M4 |
 
 ### 3.4 Saving
 
 | No. | Requirement | Status | Note |
 |---|---|---|---|
-| F-30 | Every capture is stored at once and unchanged as PNG in the capture folder: `YYYY-MM-DD_HH-MM-SS_<mode>.png`. | approved | M1 |
-| F-31 | The capture folder is configurable. Default: subfolder `screenshot` in the user's pictures folder. | approved | M1, via `capture_dir` in the settings file; dialog see F-51 |
-| F-32 | "Save" writes the edited version next to the original: `…_edited.png`. The original stays unchanged. | open | M4 |
-| F-33 | "Save as" asks for location and format (PNG or JPG). | open | M4 |
-| F-34 | There is no project format. Annotations cannot be changed individually after closing. | open | M4 |
-| F-35 | Nothing is deleted automatically. | approved | M1 |
+| F-30 | Every capture is stored at once and unchanged as PNG in the capture folder: `YYYY-MM-DD_HH-MM-SS_<mode>.png`. | ✅ approved | M1 |
+| F-31 | The capture folder is configurable. Default: subfolder `screenshot` in the user's pictures folder. | ✅ approved | M1, via `capture_dir` in the settings file; dialog see F-51 |
+| F-32 | "Save" writes the edited version next to the original: `…_edited.png`. The original stays unchanged. | ⬜ open | M4 |
+| F-33 | "Save as" asks for location and format (PNG or JPG). | ⬜ open | M4 |
+| F-34 | There is no project format. Annotations cannot be changed individually after closing. | ⬜ open | M4 |
+| F-35 | Nothing is deleted automatically. | ✅ approved | M1 |
 
 ### 3.5 Shortcuts and background operation
 
 | No. | Requirement | Status | Note |
 |---|---|---|---|
-| F-40 | A separate global shortcut per capture mode. Defaults: `Ctrl+Alt+R` region, `Ctrl+Alt+W` window, `Ctrl+Alt+F` fullscreen, `Ctrl+Alt+S` steps. | implemented | region and fullscreen approved in M1; window and steps built in M3 |
-| F-41 | The shortcuts can be changed in the settings dialog. | open | M5; already changeable in the settings file |
-| F-42 | The shortcuts are reserved with the system. If a combination is already taken, an error message appears. | approved | M1 |
-| F-43 | The program keeps running as a tray icon when the editor is closed. The menu there offers all capture modes, the settings, the version number and Quit. | open | tray with region, fullscreen, version and Quit approved in M1; window and steps built in M3; settings and own icon M5 |
-| F-44 | Autostart is an option, off by default. | open | M5 |
+| F-40 | A separate global shortcut per capture mode. Defaults: `Ctrl+Alt+R` region, `Ctrl+Alt+W` window, `Ctrl+Alt+F` fullscreen, `Ctrl+Alt+S` steps. | 🔧 implemented | region and fullscreen approved in M1; window and steps built in M3 |
+| F-41 | The shortcuts can be changed in the settings dialog. | ⬜ open | M5; already changeable in the settings file |
+| F-42 | The shortcuts are reserved with the system. If a combination is already taken, an error message appears. | ✅ approved | M1 |
+| F-43 | The program keeps running as a tray icon when the editor is closed. The menu there offers all capture modes, the settings, the version number and Quit. | ⬜ open | tray with region, fullscreen, version and Quit approved in M1; window and steps built in M3; settings and own icon M5 |
+| F-44 | Autostart is an option, off by default. | ⬜ open | M5 |
 
 ### 3.6 Settings and operation
 
 | No. | Requirement | Status | Note |
 |---|---|---|---|
-| F-50 | Settings live in the user profile (Linux: `~/.config/screenshot/`), not next to the program, and survive an update. | approved | M1 |
-| F-51 | Settings dialog: capture folder, shortcuts, click mark and number for Steps, autostart. | open | M5 |
-| F-52 | A log file in the settings folder records start, captures and all errors with the full error message. | approved | M1 |
-| F-53 | The version number is in the file `VERSION` and in the tray menu. | approved | M1 |
+| F-50 | Settings live in the user profile (Linux: `~/.config/screenshot/`), not next to the program, and survive an update. | ✅ approved | M1 |
+| F-51 | Settings dialog: capture folder, shortcuts, click mark and number for Steps, autostart. | ⬜ open | M5 |
+| F-52 | A log file in the settings folder records start, captures and all errors with the full error message. | ✅ approved | M1 |
+| F-53 | The version number is in the file `VERSION` and in the tray menu. | ✅ approved | M1 |
 
 ## 4. Not part of version 1
 
@@ -155,11 +155,11 @@ document and hands over the acceptance test. Implementation commits carry
 
 | No. | Implemented by | Status | Version | Commit | Client acceptance |
 |---|---|---|---|---|---|
-| M1 | Claude Opus 5.5 | approved | 0.1.0 | `90c2485`, `9dba6b3` (F-03 new) | 2026-12-18 |
-| M2 | Claude Opus 5.5 | implemented | 0.2.0 | `95f5a9a`, `d7d3def` (bundle ID), `6002e8e` (workflow: the variable `ZIP` had the name of `zip`'s options variable, the Linux job did not find its archive) | pending: tests on Windows and macOS |
-| M3 | Claude Opus 5.5 | implemented | 0.3.0 | `e8607fd` | pending: test on Linux, then Windows and macOS |
-| M4 | Claude Opus 5.5 | open | | | |
-| M5 | Claude Opus 5.5 | open | 1.0.0 | | |
+| M1 | Claude Opus 5.5 | ✅ approved | 0.1.0 | `90c2485`, `9dba6b3` (F-03 new) | 2026-12-18 |
+| M2 | Claude Opus 5.5 | 🔧 implemented | 0.2.0 | `95f5a9a`, `d7d3def` (bundle ID), `6002e8e` (workflow: the variable `ZIP` had the name of `zip`'s options variable, the Linux job did not find its archive) | pending: tests on Windows and macOS |
+| M3 | Claude Opus 5.5 | 🔧 implemented | 0.3.0 | `e8607fd` | pending: test on Linux, then Windows and macOS |
+| M4 | Claude Opus 5.5 | ⬜ open | | | |
+| M5 | Claude Opus 5.5 | ⬜ open | 1.0.0 | | |
 
 A milestone starts only when the client has approved the previous one. Deviations of the
 implementation from this specification are recorded here per milestone.
