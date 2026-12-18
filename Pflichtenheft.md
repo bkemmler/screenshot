@@ -1,202 +1,214 @@
-# Pflichtenheft `screenshot`
+# Requirements specification `screenshot`
 
-Stand: 2026-12-18, Version 1 des Dokuments. Grundlage: Abstimmung vom 2026-12-18 (Fragen
-Q1 bis Q40) und [Machbarkeitsbericht](Machbarkeit.md).
+As of 2026-12-18, document version 2 (translated to English, status per requirement added).
+Basis: the alignment of 2026-12-18 (questions Q1 to Q40) and the
+[feasibility report](Machbarkeit.md) (German).
 
-## 1. Ziel
+**Status values** used for requirements and milestones:
 
-`screenshot` ist ein Aufnahme-Werkzeug nach dem Vorbild von Snagit mit reduziertem Umfang,
-für den Auftraggeber und dessen Kollegen. Ein Eigenbau ist nötig, weil kein bestehendes
-Werkzeug einen Schritt-Rekorder bietet und keines Scrolling, Video und Editor auf Linux und
-macOS vereint.
-
-## 2. Rahmenbedingungen
-
-| Punkt | Festlegung |
+| Status | Meaning |
 |---|---|
-| Plattformen | Linux (nur X11), macOS, Windows |
-| Linux unter Wayland | nicht unterstützt; beim Start erscheint eine klare Meldung |
-| Auslieferung | portabler Ordner als Zip je Plattform, ohne Installation und ohne Adminrechte |
-| Signierung | keine; Nutzer bestätigen die SmartScreen-Warnung (Windows) bzw. geben die App von Hand frei (macOS) |
-| Sprache der Oberfläche | Englisch, keine Übersetzungen |
-| Dokumentation | `README.md` auf Englisch |
+| open | not built yet, or built only in part |
+| implemented | built and checked by the development session; the client has not accepted it yet |
+| approved | accepted by the client in an acceptance test |
 
-## 3. Funktionale Anforderungen, Version 1
+A requirement becomes *approved* only when all of it is accepted. Where a part is already
+approved, the note says which. Acceptance on Windows and macOS is tracked per milestone in
+section 7, not per requirement: until M2 is approved, *approved* means "accepted on Linux".
 
-### 3.1 Aufnahme
+## 1. Goal
 
-| Nr. | Anforderung |
+`screenshot` is a capture tool modelled on Snagit with a reduced scope, for the client and
+the client's colleagues. Building it ourselves is necessary because no existing tool offers a
+step recorder, and none combines scrolling capture, video and an editor on Linux and macOS.
+
+## 2. Constraints
+
+| Item | Decision |
 |---|---|
-| F-01 | **Region:** Der Nutzer zieht ein Rechteck auf. Die Auswahl liegt innerhalb eines Bildschirms. `Esc` oder Rechtsklick bricht ab. |
-| F-02 | **Fenster:** Beim Überfahren wird das Fenster unter der Maus hervorgehoben; ein Klick nimmt es mit Titelleiste auf. |
-| F-03 | **Fullscreen:** Bei mehreren Bildschirmen wählt der Anwender den Bildschirm per Klick; der Bildschirm unter dem Mauszeiger ist hervorgehoben, Esc oder Rechtsklick bricht ab. Aufgenommen wird der Zustand im Moment des Auslösens. Bei nur einem Bildschirm wird sofort aufgenommen. (Geändert am 2026-12-18 auf Wunsch des Auftraggebers; vorher: Bildschirm unter dem Mauszeiger ohne Klick.) |
-| F-04 | Der Mauszeiger ist auf den Bildern nicht zu sehen. |
-| F-05 | Nach jeder Aufnahme öffnet sich der Editor mit dem Bild, und das Bild liegt in der Zwischenablage. |
+| Platforms | Linux (X11 only), macOS, Windows |
+| Linux under Wayland | not supported; a clear message appears at start |
+| Delivery | portable folder as a zip per platform, no installation, no admin rights |
+| Signing | none; users confirm the SmartScreen warning (Windows) or release the app by hand (macOS) |
+| UI language | English, no translations |
+| Documentation | `README.md` in English |
 
-### 3.2 Steps (Schritt-Rekorder)
+## 3. Functional requirements, version 1
 
-| Nr. | Anforderung |
-|---|---|
-| F-10 | Der Steps-Shortcut startet die Regionsauswahl und danach sofort die Aufzeichnung. Derselbe Shortcut oder das Menü im Infobereich beendet sie. |
-| F-11 | Solange aufgezeichnet wird, ist die Region sichtbar umrahmt. Der Rahmen erscheint nicht auf den Bildern, und die Anwendung in der Region bleibt bedienbar. |
-| F-12 | Jeder Links- oder Rechtsklick innerhalb der Region erzeugt ein Bild der Region. Klicks außerhalb, Tastatureingaben und Scrollen erzeugen keines. |
-| F-13 | Das Bild zeigt den Zustand vor der Reaktion der Anwendung auf den Klick. |
-| F-14 | Die Klickstelle wird mit einem Ring und der fortlaufenden Schrittnummer markiert. Markierung und Nummer sind in den Einstellungen getrennt abschaltbar. Die Markierung darf das angeklickte Element nicht unlesbar machen. |
-| F-15 | Beim Stoppen entsteht ein Schlussbild ohne Markierung. |
-| F-16 | Jede Aufzeichnung liegt in einem eigenen Unterordner `JJJJ-MM-TT_HH-MM-SS_steps/` mit `001.png`, `002.png` … |
-| F-17 | Nach dem Stoppen öffnet sich der Editor. Die Aufzeichnung erscheint als ein Eintrag, in dem der Nutzer durch die Einzelbilder blättert und jedes einzeln bearbeitet. |
+### 3.1 Capture
+
+| No. | Requirement | Status | Note |
+|---|---|---|---|
+| F-01 | **Region:** the user drags a rectangle. The selection lies within one screen. `Esc` or a right click cancels. | approved | M1 |
+| F-02 | **Window:** on hover the window under the pointer is highlighted; a click captures it including its title bar. | open | M3 |
+| F-03 | **Fullscreen:** with several screens the user picks the screen with a click; the screen under the pointer is highlighted, `Esc` or a right click cancels. The capture shows the state at the moment of triggering. With a single screen the capture happens at once. (Changed on 2026-12-18 at the client's request; before: the screen under the pointer, without a click.) | approved | M1 |
+| F-04 | The mouse pointer is not visible in the images. | approved | M1 |
+| F-05 | After every capture the editor opens with the image, and the image is in the clipboard. | open | clipboard approved in M1; a plain preview window stands in for the editor until M4 |
+
+### 3.2 Steps (step recorder)
+
+| No. | Requirement | Status | Note |
+|---|---|---|---|
+| F-10 | The Steps shortcut starts the region selection and then the recording at once. The same shortcut or the tray menu stops it. | open | M3 |
+| F-11 | While recording, the region has a visible frame. The frame does not appear in the images, and the application inside the region stays usable. | open | M3 |
+| F-12 | Every left or right click inside the region produces an image of the region. Clicks outside, keyboard input and scrolling produce none. | open | M3 |
+| F-13 | The image shows the state before the application reacts to the click. | open | M3 |
+| F-14 | The click position is marked with a ring and the running step number. Ring and number can be switched off separately in the settings. The mark must not make the clicked element unreadable. | open | M3; switches in the dialog M5 |
+| F-15 | Stopping produces a final image without a mark. | open | M3 |
+| F-16 | Every recording lies in its own subfolder `YYYY-MM-DD_HH-MM-SS_steps/` with `001.png`, `002.png` … | open | M3 |
+| F-17 | After stopping, the editor opens. The recording appears as one entry in which the user pages through the images and edits each one. | open | M4 |
 
 ### 3.3 Editor
 
-| Nr. | Anforderung |
+| No. | Requirement | Status | Note |
+|---|---|---|---|
+| F-20 | Tools: frame (rectangle), arrow, caption (text), number (numbered marker, counts up by itself), blur, crop. | open | M4 |
+| F-21 | Blur pixelates the area coarsely instead of softening it, so that text cannot be recovered. | open | M4 |
+| F-22 | Annotations stay movable, resizable and deletable while editing. | open | M4 |
+| F-23 | Undo and redo for all editing steps. | open | M4 |
+| F-24 | Per tool: colour from a fixed palette and line width or font size. The last choice is remembered. | open | M4 |
+| F-25 | "Copy" puts the edited image into the clipboard. | open | M4 |
+| F-26 | A strip shows the latest captures from the capture folder; a click opens the capture. | open | M4 |
+
+### 3.4 Saving
+
+| No. | Requirement | Status | Note |
+|---|---|---|---|
+| F-30 | Every capture is stored at once and unchanged as PNG in the capture folder: `YYYY-MM-DD_HH-MM-SS_<mode>.png`. | approved | M1 |
+| F-31 | The capture folder is configurable. Default: subfolder `screenshot` in the user's pictures folder. | approved | M1, via `capture_dir` in the settings file; dialog see F-51 |
+| F-32 | "Save" writes the edited version next to the original: `…_edited.png`. The original stays unchanged. | open | M4 |
+| F-33 | "Save as" asks for location and format (PNG or JPG). | open | M4 |
+| F-34 | There is no project format. Annotations cannot be changed individually after closing. | open | M4 |
+| F-35 | Nothing is deleted automatically. | approved | M1 |
+
+### 3.5 Shortcuts and background operation
+
+| No. | Requirement | Status | Note |
+|---|---|---|---|
+| F-40 | A separate global shortcut per capture mode. Defaults: `Ctrl+Alt+R` region, `Ctrl+Alt+W` window, `Ctrl+Alt+F` fullscreen, `Ctrl+Alt+S` steps. | open | region and fullscreen approved in M1; window and steps M3 |
+| F-41 | The shortcuts can be changed in the settings dialog. | open | M5; already changeable in the settings file |
+| F-42 | The shortcuts are reserved with the system. If a combination is already taken, an error message appears. | approved | M1 |
+| F-43 | The program keeps running as a tray icon when the editor is closed. The menu there offers all capture modes, the settings, the version number and Quit. | open | tray with region, fullscreen, version and Quit approved in M1; remaining modes M3, settings and own icon M5 |
+| F-44 | Autostart is an option, off by default. | open | M5 |
+
+### 3.6 Settings and operation
+
+| No. | Requirement | Status | Note |
+|---|---|---|---|
+| F-50 | Settings live in the user profile (Linux: `~/.config/screenshot/`), not next to the program, and survive an update. | approved | M1 |
+| F-51 | Settings dialog: capture folder, shortcuts, click mark and number for Steps, autostart. | open | M5 |
+| F-52 | A log file in the settings folder records start, captures and all errors with the full error message. | approved | M1 |
+| F-53 | The version number is in the file `VERSION` and in the tray menu. | approved | M1 |
+
+## 4. Not part of version 1
+
+Planned for later, order not decided yet:
+
+- **Scrolling capture:** automatic by mouse wheel with stitching, plus a manual mode as a
+  fallback. A separate prototype before implementation.
+- **Video:** region or whole screen as MP4, without sound.
+- File name scheme in the settings.
+- Capture with a delay.
+- Export of a Steps recording as instructions (PDF, Word, HTML).
+- Regions across several screens.
+
+Explicitly not planned: webcam, video editing, highlighter, magnifier, image effects,
+templates, cloud upload, free colour choice, fonts, Wayland.
+
+## 5. Technology
+
+| Item | Decision |
 |---|---|
-| F-20 | Werkzeuge: Rahmen (Rechteck), Pfeil, Beschriftung (Text), Zahl (nummerierter Marker, zählt selbst hoch), Blur, Zuschneiden. |
-| F-21 | Blur verpixelt den Bereich grob, statt ihn weichzuzeichnen, damit Text nicht wiederherstellbar ist. |
-| F-22 | Anmerkungen bleiben während der Bearbeitung verschiebbar, in der Größe änderbar und löschbar. |
-| F-23 | Rückgängig und Wiederholen für alle Bearbeitungsschritte. |
-| F-24 | Je Werkzeug: Farbe aus einer festen Palette und Strichstärke bzw. Schriftgröße. Die letzte Wahl wird gemerkt. |
-| F-25 | „Copy“ legt das bearbeitete Bild in die Zwischenablage. |
-| F-26 | Eine Leiste zeigt die letzten Aufnahmen aus dem Aufnahmeverzeichnis; ein Klick öffnet die Aufnahme. |
+| Language | Python 3.11 or newer |
+| UI | Qt6 via PySide6 (LGPL, allows redistribution) |
+| Click capture for Steps | `pynput` |
+| Shortcuts | real reservation per platform: X11 `XGrabKey`, Windows `RegisterHotKey`, macOS see O-3 |
+| Packaging | PyInstaller, one folder per platform |
+| Source code | Git, private GitHub repository; the client does the uploading |
+| Build | GitHub Actions: a version tag (`vX.Y.Z`) builds one zip each for Linux, macOS and Windows and stores them as a release |
+| Tests | automatic tests for the logic without a display (file names, coordinates, drawing, cropping); capture and shortcuts are checked by hand |
 
-### 3.4 Speichern
+The prototype `prototype.py` is throwaway code and is not developed further. Its proven
+solutions are carried over: region selection on a frozen screen image, and the frame as a
+separate window outside the region.
 
-| Nr. | Anforderung |
-|---|---|
-| F-30 | Jede Aufnahme wird sofort und unverändert als PNG im Aufnahmeverzeichnis abgelegt: `JJJJ-MM-TT_HH-MM-SS_<modus>.png`. |
-| F-31 | Das Aufnahmeverzeichnis ist konfigurierbar. Standard: Unterordner `screenshot` im Bilder-Ordner des Nutzers. |
-| F-32 | „Save“ schreibt die bearbeitete Fassung neben das Original: `…_edited.png`. Das Original bleibt unverändert. |
-| F-33 | „Save as“ fragt nach Ort und Format (PNG oder JPG). |
-| F-34 | Es gibt kein Projektformat. Anmerkungen sind nach dem Schließen nicht mehr einzeln änderbar. |
-| F-35 | Es wird nichts automatisch gelöscht. |
+## 6. Milestones
 
-### 3.5 Shortcuts und Hintergrundbetrieb
-
-| Nr. | Anforderung |
-|---|---|
-| F-40 | Je Aufnahmemodus ein eigener globaler Shortcut. Vorbelegung: `Strg+Alt+R` Region, `Strg+Alt+W` Fenster, `Strg+Alt+F` Fullscreen, `Strg+Alt+S` Steps. |
-| F-41 | Die Shortcuts sind im Einstellungsdialog änderbar. |
-| F-42 | Die Shortcuts werden beim System reserviert. Ist eine Kombination schon vergeben, erscheint eine Fehlermeldung. |
-| F-43 | Das Programm läuft als Symbol im Infobereich weiter, wenn der Editor geschlossen ist. Das Menü dort bietet alle Aufnahmemodi, die Einstellungen, die Versionsnummer und Beenden. |
-| F-44 | Autostart ist eine Option, standardmäßig aus. |
-
-### 3.6 Einstellungen und Betrieb
-
-| Nr. | Anforderung |
-|---|---|
-| F-50 | Einstellungen liegen im Benutzerprofil (Linux: `~/.config/screenshot/`), nicht neben dem Programm, und überleben ein Update. |
-| F-51 | Einstellungsdialog: Aufnahmeverzeichnis, Shortcuts, Klick-Markierung und Nummer bei Steps, Autostart. |
-| F-52 | Eine Logdatei im Einstellungsverzeichnis protokolliert Start, Aufnahmen und alle Fehler mit vollständiger Fehlermeldung. |
-| F-53 | Die Versionsnummer steht in der Datei `VERSION` und im Menü des Infobereichs. |
-
-## 4. Nicht Teil von Version 1
-
-Vorgesehen für später, in dieser Reihenfolge noch nicht festgelegt:
-
-- **Scrolling-Aufnahme:** automatisch per Mausrad mit Zusammensetzen, dazu ein manueller
-  Modus als Rückfallebene. Vor der Umsetzung ein eigener Prototyp.
-- **Video:** Region oder ganzer Bildschirm als MP4, ohne Ton.
-- Dateinamen-Schema in den Einstellungen.
-- Aufnahme mit Verzögerung.
-- Export einer Steps-Aufzeichnung als Anleitung (PDF, Word, HTML).
-- Regionen über mehrere Bildschirme.
-
-Ausdrücklich nicht vorgesehen: Webcam, Videoschnitt, Textmarker, Lupe, Bildeffekte,
-Vorlagen, Cloud-Upload, freie Farbwahl, Schriftarten, Wayland.
-
-## 5. Technik
-
-| Punkt | Festlegung |
-|---|---|
-| Sprache | Python 3.11 oder neuer |
-| Oberfläche | Qt6 über PySide6 (LGPL, erlaubt die Weitergabe) |
-| Klick-Mitschnitt für Steps | `pynput` |
-| Shortcuts | echte Reservierung je Plattform: X11 `XGrabKey`, Windows `RegisterHotKey`, macOS siehe O-3 |
-| Verpackung | PyInstaller, ein Ordner je Plattform |
-| Quellcode | Git, privates GitHub-Repository; Hochladen macht der Auftraggeber |
-| Build | GitHub Actions: Ein Versions-Tag (`vX.Y.Z`) baut je ein Zip für Linux, macOS und Windows und legt sie als Release ab |
-| Tests | automatische Tests für die Logik ohne Display (Dateinamen, Koordinaten, Zeichnen, Zuschneiden); Aufnahme und Shortcuts werden von Hand geprüft |
-
-Der Prototyp `prototype.py` ist Wegwerf-Code und wird nicht weiterentwickelt. Übernommen
-werden seine bewährten Lösungen: Regionsauswahl auf einem eingefrorenen Bildschirmbild und
-der Rahmen als eigenes Fenster außerhalb der Region.
-
-## 6. Meilensteine
-
-| Nr. | Inhalt | Abnahme |
+| No. | Content | Acceptance |
 |---|---|---|
-| M1 | Grundgerüst unter Linux: Infobereich, reservierte Shortcuts, Region, Fullscreen, automatisches Speichern, Logdatei, Einstellungsdatei | Auftraggeber testet unter Cinnamon/X11 |
-| M2 | GitHub-Build für alle drei Plattformen mit dem Stand von M1 | Auftraggeber startet die Zips auf Mac und Windows, davon ein firmenverwalteter Windows-Rechner; Aufnahme und Shortcuts funktionieren |
-| M3 | Fenster-Modus und Steps | wie M1, danach Mac und Windows |
-| M4 | Editor mit allen Werkzeugen, Speichern, Leiste der letzten Aufnahmen | wie M3 |
-| M5 | Einstellungsdialog, Autostart, README, Version 1.0.0 | Weitergabe an Kollegen |
+| M1 | Skeleton on Linux: tray, reserved shortcuts, region, fullscreen, automatic saving, log file, settings file | client tests under Cinnamon/X11 |
+| M2 | GitHub build for all three platforms with the state of M1 | client starts the zips on Mac and Windows, one of them a company-managed Windows machine; capture and shortcuts work |
+| M3 | Window mode and Steps | as M1, then Mac and Windows |
+| M4 | Editor with all tools, saving, strip of latest captures | as M3 |
+| M5 | Settings dialog, autostart, README, version 1.0.0 | handover to colleagues |
 
-M2 liegt bewusst vor dem Editor: Auf Mac und Windows liegen die größten ungeprüften Risiken,
-und sie sollen sichtbar werden, bevor der größte Arbeitsanteil entsteht.
+M2 deliberately comes before the editor: Mac and Windows carry the largest unchecked risks,
+and they should become visible before the largest share of the work is done.
 
-## 7. Umsetzung
+## 7. Implementation
 
-Alle Meilensteine werden mit dem Modell **Claude Opus 5.5** umgesetzt (Vorgabe des
-Auftraggebers vom 2026-12-18). Die Sitzung, die Abstimmung, Prototyp und Pflichtenheft
-erstellt hat (Claude Fable 5.2), beauftragt Opus 5.5 je Meilenstein, prüft das Ergebnis
-gegen dieses Dokument und übergibt den Abnahmetest. Commits der Umsetzung tragen
+All milestones are implemented with the model **Claude Opus 5.5** (the client's instruction
+of 2026-12-18). The session that produced the alignment, the prototype and this specification
+(Claude Fable 5.2) commissions Opus 5.5 per milestone, checks the result against this
+document and hands over the acceptance test. Implementation commits carry
 `Co-Authored-By: Claude Opus 5.5`.
 
-| Nr. | Umsetzung durch | Status | Version | Commit | Abnahme durch Auftraggeber |
+| No. | Implemented by | Status | Version | Commit | Client acceptance |
 |---|---|---|---|---|---|
-| M1 | Claude Opus 5.5 | abgeschlossen | 0.1.0 | `90c2485`, `9dba6b3` (F-03 neu) | abgenommen 2026-12-18 |
-| M2 | Claude Opus 5.5 | umgesetzt 2026-12-18, wartet auf Abnahme | 0.2.0 | `95f5a9a`, `d7d3def` (Bundle-ID), `6002e8e` (Workflow: Variable `ZIP` hieß wie die Optionsvariable von `zip`, Linux-Job fand sein Archiv nicht) | offen |
-| M3 | Claude Opus 5.5 | offen | | | |
-| M4 | Claude Opus 5.5 | offen | | | |
-| M5 | Claude Opus 5.5 | offen | 1.0.0 | | |
+| M1 | Claude Opus 5.5 | approved | 0.1.0 | `90c2485`, `9dba6b3` (F-03 new) | 2026-12-18 |
+| M2 | Claude Opus 5.5 | implemented | 0.2.0 | `95f5a9a`, `d7d3def` (bundle ID), `6002e8e` (workflow: the variable `ZIP` had the name of `zip`'s options variable, the Linux job did not find its archive) | pending: tests on Windows and macOS |
+| M3 | Claude Opus 5.5 | open | | | |
+| M4 | Claude Opus 5.5 | open | | | |
+| M5 | Claude Opus 5.5 | open | 1.0.0 | | |
 
-Ein Meilenstein beginnt erst, wenn der vorige vom Auftraggeber abgenommen ist. Abweichungen
-der Umsetzung vom Pflichtenheft werden hier je Meilenstein eingetragen.
+A milestone starts only when the client has approved the previous one. Deviations of the
+implementation from this specification are recorded here per milestone.
 
-### M1: Stand und Abweichungen
+### M1: state and deviations
 
-Geprüft: 38 automatische Tests grün (`uv run pytest`), Code von Fable 5.2 gegengelesen.
-Nicht geprüft, weil die Entwicklungsumgebung keinen Bildschirm hat: echte Reservierung der
-Tastenkürzel, Tray-Menü, echte Aufnahme, Zwischenablage, mehrere Bildschirme, HiDPI. Das
-deckt der Abnahmetest des Auftraggebers ab.
+Checked: 38 automatic tests green (`uv run pytest`), code reviewed by Fable 5.2. Not checked,
+because the development environment has no screen: real reservation of the shortcuts, tray
+menu, real capture, clipboard, several screens, HiDPI. The client's acceptance test covers
+that.
 
-| Anforderung | Abweichung | Erledigt in |
+| Requirement | Deviation | Resolved in |
 |---|---|---|
-| F-40 | Das Kürzel löst beim Loslassen der Taste aus, nicht beim Drücken; gedrückt halten löst wiederholt aus. Grund: Solange die Taste gedrückt ist, hält die Reservierung die Tastatur, und die Bereichsauswahl bekäme kein Esc. | bleibt, außer es stört |
-| F-05 | Statt des Editors öffnet sich ein einfaches Vorschaufenster. | M4 |
-| F-43 | Tray-Menü ohne Eintrag „Settings“, Standard-Symbol statt eigenem. | M5 |
-| Technik | `PySide6-Essentials` statt des vollen PySide6 (rund 300 MB kleiner, gleiche Lizenz). | bleibt |
-| Technik | Die Versionsnummer steht nur in `VERSION`; diese Datei muss in M2 mit ins Paket. | M2 |
-| Log | Die Logdatei wächst unbegrenzt, keine Rotation. | offen, bei Bedarf |
+| F-40 | The shortcut fires when the key is released, not when it is pressed; holding it down fires repeatedly. Reason: while the key is down, the reservation holds the keyboard, and the region selection would not receive Esc. | stays, unless it bothers |
+| F-05 | A plain preview window opens instead of the editor. | M4 |
+| F-43 | Tray menu without a "Settings" entry, default icon instead of an own one. | M5 |
+| Technology | `PySide6-Essentials` instead of the full PySide6 (about 300 MB smaller, same licence). | stays |
+| Technology | The version number is only in `VERSION`; this file has to go into the package in M2. | M2 (done) |
+| Log | The log file grows without limit, no rotation. | open, if needed |
 
-### M2: Stand und Abweichungen
+### M2: state and deviations
 
-Geprüft: 60 automatische Tests grün; die mit PyInstaller gebaute Linux-Fassung startet ohne
-Bildschirm und meldet Version 0.2.0 (Ordner 143 MB, Zip rund 87 MB); Workflow und die
-Tastenkürzel-Module für Windows und macOS von Fable 5.2 gegengelesen. Nicht geprüft: der Lauf
-des Workflows auf GitHub und alles auf Windows und macOS (Tastenkürzel, Auswahl-Overlay,
-Aufnahme, Freigabe unsignierter Programme). Das deckt der Abnahmetest des Auftraggebers ab.
+Checked: 60 automatic tests green; the Linux version built with PyInstaller starts without a
+screen and reports version 0.2.0 (folder 143 MB, zip about 87 MB); workflow and the shortcut
+modules for Windows and macOS reviewed by Fable 5.2. Not checked: everything on Windows and
+macOS (shortcuts, selection overlay, capture, releasing unsigned programs). The client's
+acceptance test covers that.
 
-Nachtrag 2026-12-18: Der Workflow lief auf GitHub für den Tag `v0.2.0` mit allen vier Jobs
-durch (laut Auftraggeber), das Release mit den drei Zips liegt vor. Der erste Anlauf scheiterte
-am Linux-Job, siehe `6002e8e`. Weiter offen: die Tests auf Windows und macOS.
+Addendum 2026-12-18: the workflow ran on GitHub for the tag `v0.2.0` with all four jobs
+green (as reported by the client), and the release with the three zips exists. The first
+attempt failed in the Linux job, see `6002e8e`. Still open: the tests on Windows and macOS.
 
-| Anforderung | Abweichung | Erledigt in |
+| Requirement | Deviation | Resolved in |
 |---|---|---|
-| O-3 | macOS-Tastenkürzel mit echter Reservierung über Carbon `RegisterEventHotKey`, ohne Bedienungshilfen-Erlaubnis. Erkannt werden nur Kürzel, die ein anderes Programm exklusiv reserviert hat; Systemkürzel nicht. Seit macOS 15 sind Kürzel nur mit Option oder Option+Shift nicht erlaubt. | Bestätigung im Abnahmetest |
-| Plattform | Die Mac-Fassung läuft nur auf Apple Silicon ab macOS 14. Intel-Macs bräuchten einen zweiten Build. | Entscheidung nach O-1 |
-| Plattform | Die Linux-Fassung wird auf Ubuntu 22.04 gebaut und braucht glibc 2.35 oder neuer. | bleibt |
-| F-40 | Auf Windows und macOS löst das Kürzel beim Drücken aus, unter Linux beim Loslassen. | bleibt |
-| F-41 | Auf dem Mac bezeichnen Buchstaben Tastenpositionen der US-Belegung (`Y` ist auf deutscher Tastatur die Taste Z). | offen, bei Bedarf |
-| Build | Zusätzlich zum Tag gibt es einen manuellen Lauf, der die Zips ohne Release ablegt. Vor jedem Build laufen die Tests und ein Starttest der gebauten Fassung. | bleibt |
+| O-3 | macOS shortcuts with real reservation via Carbon `RegisterEventHotKey`, without the Accessibility permission. Only shortcuts that another program has reserved exclusively are detected; system shortcuts are not. Since macOS 15, shortcuts with only Option or only Option+Shift are not allowed. | confirmation in the acceptance test |
+| Platform | The Mac version runs only on Apple Silicon from macOS 14. Intel Macs would need a second build. | decision after O-1 |
+| Platform | The Linux version is built on Ubuntu 22.04 and needs glibc 2.35 or newer. | stays |
+| F-40 | On Windows and macOS the shortcut fires on press, on Linux on release. | stays |
+| F-41 | On the Mac, letters denote key positions of the US layout (`Y` is the Z key on a German keyboard). | open, if needed |
+| Build | In addition to the tag there is a manual run that stores the zips without a release. Before every build the tests and a start test of the built version run. | stays |
 
-## 8. Offene Punkte und Risiken
+## 8. Open points and risks
 
-| Nr. | Punkt | Klärung |
+| No. | Point | Clarification |
 |---|---|---|
-| O-1 | macOS-Versionen beim Auftraggeber und bei den Kollegen sind unbekannt. Für macOS 26 gibt es einen Bericht über Aufnahmen ohne Fensterinhalt. | Angabe des Auftraggebers; Test in M2 |
-| O-2 | macOS fragt monatlich neu nach der Erlaubnis zur Bildschirmaufnahme; Steps braucht zusätzlich die Bedienungshilfen-Erlaubnis; Erlaubnisse können bei einem neuen Build verfallen. | hingenommen; Ausmaß zeigt M2 |
-| O-3 | Die Reservierung von Shortcuts unter macOS aus Python ist ungeprüft. Rückfallebene: Mithören mit `pynput`, dann ohne Konflikterkennung auf dem Mac. | M2 |
-| O-4 | Firmenverwaltete Rechner können unsignierte Programme sperren. | M2 auf einem solchen Gerät; bei Sperre Entscheidung über Zertifikate |
-| O-5 | Mac und Windows sind vom Entwicklungsrechner aus nicht testbar; Fehler dort findet nur der Auftraggeber. | Logdatei mit vollständigen Fehlermeldungen (F-52) |
-| O-6 | F-13 bei sehr großen Regionen: Die Verzögerung zwischen Klick und Bild wächst mit der Fläche (gemessen bis 19 ms bei 1411×876). | Test in M3 auf dem größten vorhandenen Bildschirm; bei Bedarf laufend aktualisiertes Bild der Region |
-| O-7 | Skalierte Bildschirme und mehrere Monitore mit unterschiedlicher Skalierung sind ungetestet. | Test in M1, sofern ein solcher Aufbau vorhanden ist |
+| O-1 | The macOS versions of the client and the colleagues are unknown. For macOS 26 there is a report of captures without window content. | information from the client; test in M2 |
+| O-2 | macOS asks again every month for the Screen Recording permission; Steps also needs the Accessibility permission; permissions can lapse with a new build. | accepted; M2 shows the extent |
+| O-3 | Reserving shortcuts on macOS from Python is unchecked. Fallback: listening with `pynput`, then without conflict detection on the Mac. | M2 |
+| O-4 | Company-managed machines can block unsigned programs. | M2 on such a device; if blocked, a decision about certificates |
+| O-5 | Mac and Windows cannot be tested from the development machine; only the client finds errors there. | log file with full error messages (F-52) |
+| O-6 | F-13 with very large regions: the delay between click and image grows with the area (measured up to 19 ms at 1411×876). | test in M3 on the largest available screen; if needed, a continuously refreshed image of the region |
+| O-7 | Scaled screens and several monitors with different scaling are untested. | test in M1, if such a setup exists |
