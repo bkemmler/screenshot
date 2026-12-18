@@ -40,7 +40,7 @@ step recorder, and none combines scrolling capture, video and an editor on Linux
 
 | No. | Requirement | Status | Note |
 |---|---|---|---|
-| F-01 | **Region:** the user drags a rectangle. The selection lies within one screen. `Esc` or a right click cancels. | ✅ approved | M1 |
+| F-01 | **Region:** the user drags a rectangle. The selection lies within one screen. `Esc` or a right click cancels. With several screens the frozen image follows the pointer: the screen the pointer enters is frozen at that moment, the screen it leaves runs live again and is frozen anew with its then current content when the pointer returns. While the mouse button is held, the screen does not change. The same holds for the region selection of Steps (F-10); the recording then runs on the screen of the selection. Window and fullscreen are unchanged. (Extended on 2026-12-19 at the client's request; before: only the screen under the pointer at the moment of triggering.) | ⬜ open | M1 approved for one screen; extension for several screens pending |
 | F-02 | **Window:** on hover the window under the pointer is highlighted; a click captures it including its title bar. | ✅ approved | M3 |
 | F-03 | **Fullscreen:** with several screens the user picks the screen with a click; the screen under the pointer is highlighted, `Esc` or a right click cancels. The capture shows the state at the moment of triggering. With a single screen the capture happens at once. (Changed on 2026-12-18 at the client's request; before: the screen under the pointer, without a click.) | ✅ approved | M1 |
 | F-04 | The mouse pointer is not visible in the images. | ✅ approved | M1 |
