@@ -59,7 +59,7 @@ step recorder, and none combines scrolling capture, video and an editor on Linux
 | F-15 | Stopping produces a final image without a mark. | ✅ approved | M3 |
 | F-16 | Every recording lies in its own subfolder `YYYY-MM-DD_HH-MM-SS_steps/` with `001.png`, `002.png` … | ✅ approved | M3 |
 | F-17 | After stopping, the editor opens. The recording appears as one entry in which the user pages through the images and edits each one. A Steps recording puts nothing into the clipboard. | ✅ approved | M4 |
-| F-18 | **Steps control window:** during every recording a small window stays on top, showing the number of click images (without the final image) and the buttons "Pause", "Stop" and "Cancel". It never appears in an image: it always lies outside the region (below the frame, otherwise above, otherwise right or left of it) and cannot be dragged into the region. If the region leaves no room on its screen, the window appears on another screen; with a single screen there is no control window, and a tray message says that the Steps shortcut or the tray menu stops the recording (no Pause or Cancel then). Clicks on it never produce an image, and it does not take the keyboard focus. (Changed on 2026-12-18 at the client's request; before: inside a corner and visible in the images when the region fills the screen.) **Pause:** no images, the button reads "Resume", the frame changes colour, numbering continues afterwards, the other capture modes stay blocked. **Stop:** same as the Steps shortcut and the tray entry (F-10, F-15). **Cancel:** discards the recording: its folder is deleted, no final image, no editor; if images exist, the program asks once before. No shortcuts or tray entries for Pause and Cancel, no switch to hide the window. | ⬜ open | M5, added 2026-12-18; built in `85c5d0f` with the earlier position rule, change pending |
+| F-18 | **Steps control window:** during every recording a small window stays on top, showing the number of click images (without the final image) and the buttons "Pause", "Stop" and "Cancel". It never appears in an image: it always lies outside the region (below the frame, otherwise above, otherwise right or left of it) and cannot be dragged into the region. If the region leaves no room on its screen, the window appears on another screen; with a single screen there is no control window, and a tray message says that the Steps shortcut or the tray menu stops the recording (no Pause or Cancel then). Clicks on it never produce an image, and it does not take the keyboard focus. (Changed on 2026-12-18 at the client's request; before: inside a corner and visible in the images when the region fills the screen.) **Pause:** no images, the button reads "Resume", the frame changes colour, numbering continues afterwards, the other capture modes stay blocked. **Stop:** same as the Steps shortcut and the tray entry (F-10, F-15). **Cancel:** discards the recording: its folder is deleted, no final image, no editor; if images exist, the program asks once before. No shortcuts or tray entries for Pause and Cancel, no switch to hide the window. | 🔧 implemented | M5, added 2026-12-18 |
 
 ### 3.3 Editor
 
@@ -167,7 +167,7 @@ document and hands over the acceptance test. Implementation commits carry
 | M2 | Claude Opus 5.5 | 🔧 implemented | 0.2.0 | `95f5a9a`, `d7d3def` (bundle ID), `6002e8e` (workflow: the variable `ZIP` had the name of `zip`'s options variable, the Linux job did not find its archive) | pending: tests on Windows and macOS |
 | M3 | Claude Opus 5.5 | 🔧 implemented | 0.3.0 | `e8607fd` | Linux: 2026-12-18; pending: Windows and macOS |
 | M4 | Claude Opus 5.5 | 🔧 implemented | 0.4.0 | `8d56d5e` | Linux: 2026-12-18; pending: Windows and macOS |
-| M5 | Claude Opus 5.5 | 🔧 implemented | 1.0.0 | `7e8c478`, `85c5d0f` (F-18, F-29, F-45) | pending: test on Linux, then Windows and macOS |
+| M5 | Claude Opus 5.5 | 🔧 implemented | 1.0.0 | `7e8c478`, `85c5d0f` (F-18, F-29, F-45), `176efbd` (F-18 changed) | pending: test on Linux, then Windows and macOS |
 
 A milestone starts only when the client has approved the previous one. Deviations of the
 implementation from this specification are recorded here per milestone.
@@ -276,7 +276,7 @@ Autostart can only be tested with the built zip, not from source. The client's a
 test covers that.
 
 Addendum 2026-12-18: F-18, F-29 and F-45 were added to M5 at the client's request and built in
-`85c5d0f`; 164 automatic tests green (run by Opus 5.5 and again by Fable 5.2), the folder
+`85c5d0f` and `176efbd`; 167 automatic tests green (run by Opus 5.5 and again by Fable 5.2), the folder
 deletion for "Cancel" reviewed by Fable 5.2. They change the accepted Steps flow, so the Steps
 test is repeated in the acceptance test of M5.
 
@@ -292,7 +292,8 @@ test is repeated in the acceptance test of M5.
 | F-14 | A running Steps recording keeps the mark settings it started with. | stays |
 | F-43 | The icon is drawn in code (blue square, white corners, red dot); there is no icon file. | stays, unless it bothers |
 | Log | Still no rotation; the README says how to delete the log. | open, if needed |
-| F-18 | Built in `85c5d0f`: the control window is placed below right, then above, then inside a corner, and can be dragged into the region; it is then visible in the images. Rejected by the client on 2026-12-18, see the changed F-18. | change pending |
+| F-18 | The first build (`85c5d0f`) could show the control window in the images; changed in `176efbd` to the current F-18. Remaining limit: if the window manager itself moves the window (e.g. Alt+drag on Linux), it can end up over the region and is then in the images; clicks on it still give no image. Dragging may go right up to the frame. | stays, unless it bothers |
+| F-18 | Without room on a single screen the window exists but stays hidden; the tray message names the current Steps shortcut. Screens with different scaling are untested for the placement. | stays; test with O-7 |
 | F-18 | "Cancel" deletes only the step images (`001.png` …) and then the empty folder. A foreign file in the folder makes the deletion fail with a message; nothing else is lost. A stop by shortcut while the question is open keeps the folder. | stays |
 | F-18 | On Windows and macOS a click on a button might take the keyboard focus from the recorded application. | test on Windows and macOS |
 | F-45 | The left click starts the selection after the same 0.4 s delay as the menu entries. | stays |
