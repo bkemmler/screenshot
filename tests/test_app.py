@@ -1,6 +1,7 @@
 """Capture flow on the offscreen platform, platform hotkeys replaced by a stub."""
 import json
 import sys
+import time
 import types
 
 import pytest
@@ -367,6 +368,217 @@ def test_steps_without_pynput_backend_warns(qapp, tmp_path, monkeypatch, caplog)
     assert start_steps(a) is None
     assert "could not start the step recording" in caplog.text and "could not start" in a.box.text()
     assert a.steps_action.text().startswith("Steps")
+
+
+# --- Steps control window (F-18) -------------------------------------------------------------
+
+def click(x, y):
+    FakeListener.last.on_click(x, y, button("left"), True)
+    QtCore.QCoreApplication.processEvents()
+
+
+def test_control_window_shows_the_count_and_sits_below_right(qapp, tmp_path, monkeypatch, fake_pynput):
+    a = make_app(tmp_path, monkeypatch)
+    steps = start_steps(a)  # region 10,20 100x60
+    c = steps.control
+    assert c.isVisible() and c.label.text() == "0 images"
+    flags = c.windowFlags()
+    assert flags & Qt.WindowType.WindowStaysOnTopHint and flags & Qt.WindowType.WindowDoesNotAcceptFocus
+    assert c.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+    assert all(b.focusPolicy() == Qt.FocusPolicy.NoFocus for b in (c.pause, c.stop, c.cancel))
+    assert c.geometry().top() > 80 + app_module.BORDER and not c.geometry().intersects(steps.frame.geometry())
+    steps.frame.hide()  # offscreen Qt ignores the mask
+    click(50, 40)
+    click(60, 50)
+    assert c.label.text() == "2 images"
+    a.capture("steps")
+    assert not c.isVisible() and c.label.text() == "2 images"  # final image not counted
+    a.editor.hide()
+
+
+def test_control_window_is_moved_by_dragging(qapp, tmp_path, monkeypatch, fake_pynput):
+    a = make_app(tmp_path, monkeypatch)
+    c = start_steps(a).control
+    start = c.pos()
+    QtTest.QTest.mousePress(c, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(2, 2))
+    # QTest.mouseMove sends no button state offscreen, so the move event is sent by hand
+    move = QtGui.QMouseEvent(QtCore.QEvent.Type.MouseMove, QtCore.QPointF(2, 2),
+                             QtCore.QPointF(c.mapToGlobal(QtCore.QPoint(2, 2)) + QtCore.QPoint(30, -15)),
+                             Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    QtWidgets.QApplication.sendEvent(c, move)
+    QtTest.QTest.mouseRelease(c, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(2, 2))
+    assert c.pos() == start + QtCore.QPoint(30, -15)
+    a.capture("steps")
+
+
+def test_click_on_the_control_window_inside_the_region_makes_no_image(qapp, tmp_path, monkeypatch, fake_pynput,
+                                                                     caplog):
+    caplog.set_level("INFO", "screenshot")
+    a = make_app(tmp_path, monkeypatch)
+    steps = start_steps(a)
+    steps.frame.hide()
+    steps.control.move(30, 40)  # moved into the region 10,20 100x60
+    g = steps.control.frameGeometry()
+    click(g.center().x(), g.center().y())
+    click(g.left(), g.top())
+    assert list(steps.folder.iterdir()) == [] and "click on the control window ignored" in caplog.text
+    click(g.left() - 2, g.top())  # just beside it, still in the region
+    assert [p.name for p in steps.folder.iterdir()] == ["001.png"]
+    a.capture("steps")
+
+
+def test_pause_and_resume_keep_the_numbering_and_the_block(qapp, tmp_path, monkeypatch, fake_pynput):
+    a = make_app(tmp_path, monkeypatch)
+    steps = start_steps(a)
+    click(50, 40)
+    steps.control.pause.click()
+    assert steps.paused and steps.control.pause.text() == "Resume" and steps.frame.colour == app_module.PAUSED
+    steps.frame.hide()
+    click(50, 40)
+    a.capture("region")  # other modes stay blocked while paused
+    a.tray.activated.emit(QtWidgets.QSystemTrayIcon.ActivationReason.Trigger)
+    QtTest.QTest.qWait(app_module.MENU_DELAY_MS + 100)
+    assert a.selector is None and a.steps is steps
+    assert [p.name for p in steps.folder.iterdir()] == ["001.png"] and steps.control.label.text() == "1 image"
+    steps.control.pause.click()
+    assert not steps.paused and steps.control.pause.text() == "Pause" and steps.frame.colour == app_module.RED
+    click(50, 40)
+    assert sorted(p.name for p in steps.folder.iterdir()) == ["001.png", "002.png"]
+    steps.control.pause.click()
+    a.hotkeys.triggered.emit("steps")  # the shortcut stops also while paused, with a final image
+    assert a.steps is None and sorted(p.name for p in steps.folder.iterdir()) == ["001.png", "002.png", "003.png"]
+    assert a.editor.isVisible() and a.editor.entry == steps.folder
+    a.editor.hide()
+
+
+def test_stop_button_is_the_normal_stop(qapp, tmp_path, monkeypatch, fake_pynput):
+    a = make_app(tmp_path, monkeypatch)
+    steps = start_steps(a)
+    steps.frame.hide()
+    click(50, 40)
+    steps.control.stop.click()
+    assert a.steps is None and not steps.control.isVisible() and not FakeListener.last.running
+    assert sorted(p.name for p in steps.folder.iterdir()) == ["001.png", "002.png"]
+    assert a.editor.isVisible() and a.editor.windowTitle().endswith("1 / 2")
+    a.editor.hide()
+
+
+def answer(monkeypatch, yes, during=None):
+    """Replace the modal question by an answer; records each box asked."""
+    asked = []
+
+    def exec_(box):
+        asked.append(box)
+        if during:
+            during()
+        return QtWidgets.QMessageBox.StandardButton.Yes if yes else QtWidgets.QMessageBox.StandardButton.No
+    monkeypatch.setattr(QtWidgets.QMessageBox, "exec", exec_)
+    return asked
+
+
+def test_cancel_without_images_asks_nothing_and_brings_the_editor_back(qapp, tmp_path, monkeypatch, fake_pynput,
+                                                                       caplog):
+    caplog.set_level("INFO", "screenshot")
+    asked = answer(monkeypatch, False)
+    a = make_app(tmp_path, monkeypatch)
+    a.capture("fullscreen")
+    shown = a.editor.entry
+    a.capture("steps")
+    QtTest.QTest.qWait(app_module.HIDE_DELAY_MS + 100)
+    QtTest.QTest.mousePress(a.selector, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(10, 20))
+    QtTest.QTest.mouseRelease(a.selector, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(110, 80))
+    steps = a.steps
+    assert not a.editor.isVisible()
+    steps.control.cancel.click()
+    assert asked == [] and a.steps is None and not steps.folder.exists() and not FakeListener.last.running
+    assert not steps.frame.isVisible() and not steps.control.isVisible()
+    assert a.editor.isVisible() and a.editor.entry == shown  # F-06: back as it was, no Steps entry
+    assert a.steps_action.text().startswith("Steps") and f"deleted {steps.folder} with 0 images" in caplog.text
+    assert [p.name for p in (tmp_path / "out").iterdir()] == [shown.name]
+    a.editor.hide()
+
+
+def test_cancel_with_images_asks_once(qapp, tmp_path, monkeypatch, fake_pynput, caplog):
+    caplog.set_level("INFO", "screenshot")
+    a = make_app(tmp_path, monkeypatch)
+    steps = start_steps(a)
+    steps.frame.hide()
+    click(50, 40)
+    asked = answer(monkeypatch, False, during=lambda: click(50, 40))  # a click on the question itself
+    steps.control.cancel.click()
+    assert len(asked) == 1 and "1 image and folder" in asked[0].text()
+    assert asked[0].windowFlags() & Qt.WindowType.WindowStaysOnTopHint  # above the control window
+    assert a.steps is steps and [p.name for p in steps.folder.iterdir()] == ["001.png"]
+    steps.on_click(50, 40, time.monotonic() - 0.01)  # pressed before "No" closed it, delivered later
+    assert [p.name for p in steps.folder.iterdir()] == ["001.png"] and "cancel question" in caplog.text
+    click(50, 40)
+    assert sorted(p.name for p in steps.folder.iterdir()) == ["001.png", "002.png"]  # recording goes on
+    asked = answer(monkeypatch, True)
+    steps.control.cancel.click()
+    assert len(asked) == 1 and a.steps is None and not steps.folder.exists() and not a.editor.isVisible()
+    assert "with 2 images (001.png, 002.png)" in caplog.text
+
+
+def test_shortcut_stop_during_the_question_keeps_the_recording(qapp, tmp_path, monkeypatch, fake_pynput):
+    a = make_app(tmp_path, monkeypatch)
+    steps = start_steps(a)
+    steps.frame.hide()
+    click(50, 40)
+    answer(monkeypatch, True, during=lambda: a.hotkeys.triggered.emit("steps"))
+    steps.control.cancel.click()
+    assert a.steps is None and sorted(p.name for p in steps.folder.iterdir()) == ["001.png", "002.png"]
+    a.editor.hide()
+
+
+def test_failed_cancel_deletion_is_logged_and_shown(qapp, tmp_path, monkeypatch, fake_pynput, caplog):
+    a = make_app(tmp_path, monkeypatch)
+    steps = start_steps(a)
+    (steps.folder / "notes.txt").write_text("mine", encoding="utf-8")
+    steps.control.cancel.click()
+    assert a.steps is None and (steps.folder / "notes.txt").exists()
+    assert "could not be deleted" in a.box.text() and str(steps.folder) in a.box.text()
+    assert "could not delete" in caplog.text and "Traceback" in caplog.text
+
+
+# --- left click on the tray icon (F-45) ------------------------------------------------------
+
+def tray(a, *reasons):
+    for r in reasons:
+        a.tray.activated.emit(r)
+    QtTest.QTest.qWait(app_module.MENU_DELAY_MS + 100)
+
+
+Reason = QtWidgets.QSystemTrayIcon.ActivationReason
+
+
+def test_tray_left_click_starts_one_region_capture(qapp, tmp_path, monkeypatch, caplog):
+    caplog.set_level("INFO", "screenshot")
+    a = make_app(tmp_path, monkeypatch)
+    tray(a, Reason.Trigger, Reason.DoubleClick, Reason.Trigger, Reason.MiddleClick, Reason.Context)
+    assert isinstance(a.selector, app_module.RegionSelector)
+    assert caplog.text.count("capture requested: region") == 1  # a double click starts one selection
+    QtTest.QTest.keyClick(a.selector, Qt.Key.Key_Escape)
+    tray(a, Reason.DoubleClick, Reason.MiddleClick, Reason.Context)
+    assert a.selector is None and caplog.text.count("capture requested") == 1
+
+
+def test_tray_click_does_nothing_on_macos(qapp, tmp_path, monkeypatch):
+    a = make_app(tmp_path, monkeypatch)
+    monkeypatch.setattr(app_module.sys, "platform", "darwin")
+    tray(a, Reason.Trigger)
+    assert a.selector is None
+
+
+def test_tray_click_is_ignored_during_a_recording(qapp, tmp_path, monkeypatch, fake_pynput, caplog):
+    caplog.set_level("INFO", "screenshot")
+    a = make_app(tmp_path, monkeypatch)
+    steps = start_steps(a)
+    messages = []
+    monkeypatch.setattr(a.tray, "showMessage", lambda *m: messages.append(m))
+    tray(a, Reason.Trigger)
+    assert a.selector is None and a.steps is steps and "region ignored: a step recording is running" in caplog.text
+    assert "A step recording is running" in messages[0][1]
+    a.capture("steps")
 
 
 # --- settings dialog, changing shortcuts, icon (F-41, F-43, F-44, F-51) ---------------------

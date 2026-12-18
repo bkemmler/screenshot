@@ -3,6 +3,7 @@ import copy
 import json
 import logging
 import os
+import re
 import sys
 import threading
 from datetime import datetime
@@ -197,6 +198,40 @@ def make_steps_dir(folder, now=None):
             return path
         except FileExistsError:
             continue
+
+
+STEPS_NAME = re.compile(r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_steps(_\d+)?")
+STEP_NAME = re.compile(r"\d{3,}\.png")
+
+
+def remove_steps_dir(folder, out):
+    """Delete the folder of a cancelled recording (F-18, F-35) and return the names of the
+    deleted images. Refuses anything but a Steps folder directly in `out` (ValueError); only
+    its 001.png, 002.png ... are deleted, so a file someone else put there makes the final
+    rmdir fail (OSError) instead of being lost."""
+    if folder.parent != out or not STEPS_NAME.fullmatch(folder.name) or folder.is_symlink() or not folder.is_dir():
+        raise ValueError(f"refusing to delete {folder}: not a Steps folder in {out}")
+    names = sorted(p.name for p in folder.iterdir() if STEP_NAME.fullmatch(p.name) and p.is_file())
+    for name in names:
+        (folder / name).unlink()
+    folder.rmdir()
+    return names
+
+
+def control_pos(region, size, avail, border, gap=6):
+    """Top-left of the Steps control window (F-18), all in global logical pixels: below the
+    frame around `region`, right-aligned; above it if there is no room below on the screen's
+    available area `avail`; otherwise inside the bottom-right corner of the region."""
+    x = min(max(region.right() + border - size.width() + 1, avail.left()), avail.right() - size.width() + 1)
+    below = region.bottom() + border + gap + 1
+    above = region.top() - border - gap - size.height()
+    if below + size.height() - 1 <= avail.bottom():
+        return QtCore.QPoint(x, below)
+    if above >= avail.top():
+        return QtCore.QPoint(x, above)
+    inner = region & avail
+    return QtCore.QPoint(max(inner.right() - size.width() - gap + 1, inner.left()),
+                         max(inner.bottom() - size.height() - gap + 1, inner.top()))
 
 
 def save_step(pixmap, folder, n):

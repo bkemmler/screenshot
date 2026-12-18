@@ -63,7 +63,10 @@ uv run python -m screenshot
 A tray icon appears (a blue square with white corners and a red dot); its menu offers
 Region, Window, Fullscreen, Steps (Stop steps while recording), each with its current
 hotkey, then Settings..., the version number and Quit. The program keeps running in the
-background until you choose Quit (or press `Ctrl+C` in the terminal). Autostart is not
+background until you choose Quit (or press `Ctrl+C` in the terminal). A left click on the
+tray icon starts Region, as the menu entry does (about 0.4 s later; a double click starts
+it only once, a middle click does nothing). On macOS a click on the menu bar icon only opens the menu,
+as usual there. Autostart is not
 offered when running from source, see [Autostart](#autostart).
 
 ## Hotkeys
@@ -73,7 +76,7 @@ offered when running from source, see [Autostart](#autostart).
 | `Ctrl+Alt+R` | Region: drag a rectangle on the frozen screen image. `Esc` or right click cancels. |
 | `Ctrl+Alt+W` | Window: all screens freeze and dim; the window under the pointer is undimmed with a red border, click it to capture it including its title bar. `Esc` or right click cancels. |
 | `Ctrl+Alt+F` | Fullscreen: with one screen, captured at once. With several, all screens freeze and dim; the one under the pointer shows a red border, click it to capture it. `Esc` or right click cancels. |
-| `Ctrl+Alt+S` | Steps: drag the region to record (as for Region); recording starts at once. Press `Ctrl+Alt+S` again (or tray > Stop steps) to stop. See [Steps](#steps). |
+| `Ctrl+Alt+S` | Steps: drag the region to record (as for Region); recording starts at once. Press `Ctrl+Alt+S` again (or tray > Stop steps, or Stop in the control window) to stop, also while paused. See [Steps](#steps). |
 
 On macOS `Ctrl` is the Control key and `Alt` the Option key, so the defaults are
 `Control+Option+R`, `Control+Option+W`, `Control+Option+F` and `Control+Option+S`.
@@ -110,7 +113,9 @@ YYYY-MM-DD_HH-MM-SS_steps/001.png, 002.png, ...
 ```
 
 A second capture within the same second gets `_2`, `_3`, ...; no file is ever overwritten
-or deleted (the only exception is the editor's own `_edited.png`, see [Editor](#editor)).
+or deleted. Exceptions: the editor's own `_edited.png` (see [Editor](#editor)), and
+**Cancel** in the Steps control window, which deletes that recording's own folder (see
+[Steps](#steps)).
 The unchanged image is also put on the clipboard and opened in the editor. The mouse
 pointer is not part of the image.
 
@@ -130,9 +135,28 @@ Steps records a click-by-click sequence of one region:
    the moment of the press, before the application reacts. The click position is marked
    with a hollow red ring (the clicked element stays readable) and the step number in a
    badge beside it. Clicks outside the region, keys and scrolling make no image.
-3. Press `Ctrl+Alt+S` again or choose tray > Stop steps. A final image without a mark is
-   saved, a tray message names the folder, and the editor opens on the first image; page
-   through all steps with `< Prev` / `Next >` (see [Editor](#editor)).
+3. Press `Ctrl+Alt+S` again, choose tray > Stop steps or click **Stop** in the control
+   window. A final image without a mark is saved, a tray message names the folder, and the
+   editor opens on the first image; page through all steps with `< Prev` / `Next >` (see
+   [Editor](#editor)).
+
+**Control window:** during the whole recording a small window stays on top, below right
+of the frame (above it if there is no room on that screen; inside a corner of the region
+if the region fills the screen, and then it is visible in the images). Drag its background
+to move it. It shows the number of click images (the final image is not counted) and three
+buttons; clicking it never makes an image, even where it lies inside the region, and it
+does not take the keyboard focus from the application you are recording.
+
+- **Pause** / **Resume**: while paused, clicks make no image, the frame turns orange and
+  the button reads Resume. Numbering continues after Resume. Other captures stay blocked;
+  the Steps hotkey and tray > Stop steps still stop the recording.
+- **Stop**: the same as the Steps hotkey.
+- **Cancel**: ends the recording without a final image and without the editor (an editor
+  hidden for the recording comes back) and deletes the recording's folder. If images were
+  already taken, a question asks first; without images it is deleted at once. Only the
+  step images `001.png`, `002.png`, ... and the folder itself are deleted: a file you put
+  there yourself makes the deletion fail, which is shown and logged, and nothing else is
+  lost. The log names the deleted folder and files.
 
 Each recording gets its own folder `YYYY-MM-DD_HH-MM-SS_steps/` in the capture folder with
 `001.png`, `002.png`, ... in click order; the last file is the final image. The images are
@@ -192,7 +216,9 @@ the image without saving. There is no project format.
 Steps images are never put on the clipboard.
 
 **Strip:** below the image the latest 20 captures of the capture folder (newest first;
-a Steps recording counts as one entry). Click one to open it.
+a Steps recording counts as one entry). Click one to open it. With the strip focused
+(click it or `Tab` to it), the arrow keys move the mark and `Enter` opens the marked entry
+(a Steps recording at its first image); the focus stays in the strip.
 
 **Always on top:** toolbar toggle, off by default, remembered in the settings file.
 
@@ -370,6 +396,11 @@ The Linux build pulls in `evdev` (a dependency of `pynput`, unused by screenshot
   may show that change. If the tray menu is drawn by the panel rather than by screenshot
   and lies inside the region, choosing Stop steps there adds one image.
 - Quitting during a Steps recording keeps the images so far but writes no final image.
+- Steps control window: it is placed below, above or inside the region, never to its left
+  or right; a region filling the screen height therefore has it inside a corner. It is
+  kept out of the focus with Qt's "does not accept focus" flags (X11: input hint off,
+  Windows: no-activate tool window, macOS: non-activating panel); this is untested on
+  Windows and macOS.
 - Editor: line widths and font sizes are in image pixels, so on a HiDPI capture they look
   thinner on screen than on a 100 % capture. Small images are shown at 100 %, never enlarged.
   Text and Number are resized with the size list, not with handles; frames and blur areas
@@ -394,9 +425,11 @@ three platforms, the X11 grab logic against a fake X display, the Windows and ma
 registration and event handling with faked system calls, the capture flow with
 simulated mouse and keyboard input, window hit-testing and the X11 window list against a
 fake display, native-to-logical coordinate mapping, the Steps folder, numbering, click
-mark and recording flow with a faked click listener, and the editor (all tools driven with
-simulated mouse and keys, undo/redo, blur, crop, saving rules, Steps paging, strip, settings
-memory), the settings dialog (validation, changing shortcuts with fallback when one is taken,
+mark and recording flow with a faked click listener (including the control window: its
+placement, clicks on it, Pause/Resume, Stop, and Cancel deleting only the recording's own
+folder), the tray icon click, and the editor (all tools driven with
+simulated mouse and keys, undo/redo, blur, crop, saving rules, Steps paging, strip with
+click and `Enter`, settings memory), the settings dialog (validation, changing shortcuts with fallback when one is taken,
 keeping unknown settings keys, broken files), releasing hotkeys on all three platforms, and
 the autostart entries of all three platforms (written into a temporary folder or a fake
 registry). Real captures, the tray icon, real hotkeys, the real window lists, real click

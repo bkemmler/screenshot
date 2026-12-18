@@ -8,9 +8,9 @@ import pytest
 from PySide6 import QtCore, QtGui
 
 from screenshot import VERSION
-from screenshot.core import (MARK, PALETTE, RING, crop, default_settings, draw_mark, load_settings, logical_rect,
-                             make_steps_dir, save_png, save_settings, save_step, store_editor_settings,
-                             update_settings, window_at)
+from screenshot.core import (MARK, PALETTE, RING, control_pos, crop, default_settings, draw_mark, load_settings,
+                             logical_rect, make_steps_dir, remove_steps_dir, save_png, save_settings, save_step,
+                             store_editor_settings, update_settings, window_at)
 
 NOW = datetime(2026, 12, 18, 13, 5, 9)
 QRect, QPoint = QtCore.QRect, QtCore.QPoint
@@ -41,6 +41,68 @@ def test_save_step_numbering(qapp, tmp_path):
     assert save_step(pixmap(5, 5), tmp_path, 1).name == "001.png"
     assert save_step(pixmap(5, 5), tmp_path, 42).name == "042.png"
     assert QtGui.QImage(str(tmp_path / "042.png")).size() == QtCore.QSize(5, 5)
+
+
+def test_remove_steps_dir_deletes_only_its_own_images(qapp, tmp_path):
+    out = tmp_path / "out"
+    folder = make_steps_dir(out, NOW)
+    for n in (1, 2):
+        save_step(pixmap(5, 5), folder, n)
+    assert remove_steps_dir(folder, out) == ["001.png", "002.png"] and not folder.exists() and out.is_dir()
+    folder = make_steps_dir(out, NOW)
+    save_step(pixmap(5, 5), folder, 1)
+    (folder / "notes.txt").write_text("mine", encoding="utf-8")
+    with pytest.raises(OSError):  # a foreign file: the folder stays, the file is not lost
+        remove_steps_dir(folder, out)
+    assert (folder / "notes.txt").read_text(encoding="utf-8") == "mine"
+
+
+@pytest.mark.parametrize("name", ["", "steps", "2026-12-18_13-05-09_region.png", "2026-12-18_13-05-09_stepsx"])
+def test_remove_steps_dir_refuses_other_folders(qapp, tmp_path, name):
+    target = tmp_path / name if name else tmp_path
+    target.mkdir(exist_ok=True)
+    save_step(pixmap(5, 5), target, 1)
+    with pytest.raises(ValueError):
+        remove_steps_dir(target, tmp_path)
+    assert (target / "001.png").exists()
+
+
+def test_remove_steps_dir_refuses_other_parent_and_symlink(qapp, tmp_path):
+    folder = make_steps_dir(tmp_path / "out", NOW)
+    save_step(pixmap(5, 5), folder, 1)
+    with pytest.raises(ValueError):
+        remove_steps_dir(folder, tmp_path)  # not directly in the capture folder it was made in
+    link = tmp_path / "out" / "2026-12-18_13-05-10_steps"
+    link.symlink_to(folder, target_is_directory=True)
+    with pytest.raises(ValueError):
+        remove_steps_dir(link, tmp_path / "out")
+    assert (folder / "001.png").exists()
+
+
+AVAIL = QRect(0, 0, 1920, 1040)  # 1920x1080 screen with a 40 px panel at the bottom
+SIZE = QtCore.QSize(300, 40)
+
+
+def test_control_pos_below_right_of_the_frame():
+    assert control_pos(QRect(100, 100, 800, 600), SIZE, AVAIL, 3) == QPoint(100 + 800 + 3 - 300, 700 + 3 + 6)
+
+
+def test_control_pos_above_when_no_room_below():
+    pos = control_pos(QRect(100, 100, 800, 900), SIZE, AVAIL, 3)  # bottom at 999: 40 px do not fit below
+    assert pos == QPoint(603, 100 - 3 - 6 - 40)
+
+
+def test_control_pos_inside_the_corner_when_the_region_fills_the_screen():
+    pos = control_pos(QRect(0, 0, 1920, 1080), SIZE, AVAIL, 3)
+    assert pos == QPoint(1920 - 300 - 6, 1040 - 40 - 6)  # above the panel, inside the region
+    assert QRect(pos, SIZE).intersects(QRect(0, 0, 1920, 1080))
+
+
+def test_control_pos_stays_on_the_screen():
+    assert control_pos(QRect(10, 10, 50, 50), SIZE, AVAIL, 3).x() == 0  # narrow region at the left edge
+    assert control_pos(QRect(1900, 10, 20, 50), SIZE, AVAIL, 3).x() == 1920 - 300
+    second = QRect(1920, 0, 1280, 1024)  # a second screen right of the first
+    assert control_pos(QRect(1930, 600, 100, 100), SIZE, second, 3) == QPoint(1920, 709)
 
 
 def is_mark(colour):

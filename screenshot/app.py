@@ -11,8 +11,8 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import VERSION, autostart, windowlist
 from .editor import Editor
-from .core import (config_dir, crop, draw_mark, load_settings, log, logical_rect, make_steps_dir, save_png,
-                   save_step, setup_logging, update_settings, window_at)
+from .core import (config_dir, control_pos, crop, draw_mark, load_settings, log, logical_rect, make_steps_dir,
+                   remove_steps_dir, save_png, save_step, setup_logging, update_settings, window_at)
 
 if sys.platform == "win32":
     from . import hotkeys_win as hotkeys
@@ -27,6 +27,7 @@ Qt = QtCore.Qt
 OVERLAY_FLAGS = (Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
                  | Qt.WindowType.X11BypassWindowManagerHint)  # ignored outside X11
 RED = QtGui.QColor(230, 30, 30)
+PAUSED = QtGui.QColor(255, 170, 0)  # frame colour of a paused Steps recording (F-18)
 MENU_DELAY_MS = 400  # let the tray menu disappear before the screen is grabbed
 BORDER = 3  # width of the Steps frame around the region
 HIDE_DELAY_MS = 200  # let a hidden editor disappear from the screen before the grab (F-06)
@@ -258,10 +259,59 @@ class Frame(QtWidgets.QWidget):
         self.setGeometry(rect.adjusted(-BORDER, -BORDER, BORDER, BORDER))
         inner = QtCore.QRect(BORDER, BORDER, rect.width(), rect.height())
         self.setMask(QtGui.QRegion(self.rect()) - QtGui.QRegion(inner))
+        self.colour = RED
         self.show()
 
     def paintEvent(self, _):
-        QtGui.QPainter(self).fillRect(self.rect(), RED)
+        QtGui.QPainter(self).fillRect(self.rect(), self.colour)
+
+
+class ControlWindow(QtWidgets.QWidget):
+    """Steps control window (F-18): image count, Pause/Resume, Stop, Cancel. Stays on top and
+    never takes the keyboard focus (X11: WM_HINTS input false, Windows: WS_EX_NOACTIVATE,
+    macOS: a non-activating panel), so typing keeps going to the recorded application.
+    Frameless, so it is moved by dragging its background."""
+
+    def __init__(self, rect, screen):
+        super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+                         | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)  # tool windows hide with an inactive app
+        self.drag = None
+        self.label = QtWidgets.QLabel()
+        self.label.setMinimumWidth(self.label.fontMetrics().horizontalAdvance("9999 images"))  # window keeps its size
+        self.pause, self.stop, self.cancel = (QtWidgets.QPushButton(t) for t in ("Pause", "Stop", "Cancel"))
+        row = QtWidgets.QHBoxLayout(self)
+        row.setContentsMargins(8, 4, 4, 4)
+        row.addWidget(self.label)
+        for b in (self.pause, self.stop, self.cancel):
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            row.addWidget(b)
+        self.setToolTip("Steps recording: drag here to move")
+        self.show_count(0)
+        self.adjustSize()
+        self.move(control_pos(rect, self.size(), screen.availableGeometry(), BORDER))
+        self.show()
+
+    def show_count(self, n):
+        self.label.setText(f"{n} image{'' if n == 1 else 's'}")
+
+    def paintEvent(self, _):
+        p = QtGui.QPainter(self)
+        p.fillRect(self.rect(), self.palette().window())
+        p.setPen(RED)
+        p.drawRect(self.rect().adjusted(0, 0, -1, -1))
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton:
+            self.drag = e.globalPosition().toPoint() - self.pos()
+
+    def mouseMoveEvent(self, e):
+        if self.drag is not None:
+            self.move(e.globalPosition().toPoint() - self.drag)
+
+    def mouseReleaseEvent(self, _):
+        self.drag = None
 
 
 class StepsRecorder(QtCore.QObject):
@@ -274,12 +324,16 @@ class StepsRecorder(QtCore.QObject):
     def __init__(self, screen, sel, out, mark):
         super().__init__()
         from pynput import mouse  # needs a reachable X server on Linux, so not at module level
-        self.screen, self.sel, self.mark = screen, sel, mark
+        self.screen, self.sel, self.mark, self.out = screen, sel, mark, out
         self.rect = sel.translated(screen.geometry().topLeft())  # global logical
         self.n = 0
+        self.paused = False
+        self.quiet_until = 0.0  # clicks pressed before this time.monotonic() make no image (cancel question)
         self.listener = mouse.Listener(on_click=self._pynput_click)
         self.folder = make_steps_dir(out)
         self.frame = Frame(self.rect)
+        self.control = ControlWindow(self.rect, screen)
+        self.control.pause.clicked.connect(self.toggle_pause)
         self.clicked.connect(self.on_click)  # emitted in another thread, so queued to this one
         self.listener.start()
         QtCore.QTimer.singleShot(1500, self.check_listener)
@@ -313,14 +367,23 @@ class StepsRecorder(QtCore.QObject):
         hit = logical_rect(QtCore.QRect(round(x), round(y), 1, 1), native_scales())
         if hit is None or not self.rect.contains(hit.topLeft()):
             return
+        # the listener reports a click before Qt does, so its position decides, not the event order
+        if self.control.isVisible() and self.control.frameGeometry().contains(hit.topLeft()):
+            log.info("steps: click on the control window ignored")
+            return
         if QtWidgets.QApplication.activePopupWidget():
             log.info("steps: click on our own menu ignored")  # e.g. "Stop steps" in the tray menu
+            return
+        if self.paused or t < self.quiet_until:
+            log.info("steps: click at %d,%d ignored: %s", hit.x(), hit.y(),
+                     "paused" if self.paused else "pressed while the cancel question was open")
             return
         shot = self.grab()
         delay_ms = (time.monotonic() - t) * 1000  # how far the image is behind the click (F-13)
         self.n += 1
         draw_mark(shot, hit.topLeft() - self.rect.topLeft(), self.n, self.mark["ring"], self.mark["number"])
         path = self.save(shot)
+        self.control.show_count(self.n)
         log.info("step %d: click at %d,%d, grabbed %.0f ms after the press, %dx%d dpr %s: %s",
                  self.n, hit.x(), hit.y(), delay_ms, shot.width(), shot.height(),
                  shot.devicePixelRatio(), path)
@@ -339,10 +402,28 @@ class StepsRecorder(QtCore.QObject):
         self.listener = None
         shot = self.grab()
         self.frame.close()
+        self.control.close()
         self.n += 1
         path = self.save(shot)
         log.info("steps stopped: %d images in %s", self.n, self.folder)
         return shot, path
+
+    def toggle_pause(self):
+        """F-18: while paused, clicks make no image; the numbering goes on after Resume."""
+        self.paused = not self.paused
+        self.control.pause.setText("Resume" if self.paused else "Pause")
+        self.frame.colour = PAUSED if self.paused else RED
+        self.frame.update()
+        log.info("steps %s after %d images", "paused" if self.paused else "resumed", self.n)
+
+    def cancel(self):
+        """F-18: end without a final image and delete the recording's own folder. Returns the
+        deleted file names; raises OSError or ValueError if the folder cannot (or must not) go."""
+        self.listener.stop()
+        self.listener = None
+        self.frame.close()
+        self.control.close()
+        return remove_steps_dir(self.folder, self.out)
 
 
 class App(QtCore.QObject):
@@ -375,6 +456,10 @@ class App(QtCore.QObject):
         self.tray = QtWidgets.QSystemTrayIcon(icon)
         self.tray.setContextMenu(menu)
         self.tray.setToolTip(f"screenshot {VERSION}")
+        # F-45: same delay as a menu entry; a second click of a double click restarts it, so one capture
+        self.tray_click = QtCore.QTimer(self, singleShot=True, interval=MENU_DELAY_MS)
+        self.tray_click.timeout.connect(lambda: self.capture("region"))
+        self.tray.activated.connect(self.tray_activated)
         if not QtWidgets.QSystemTrayIcon.isSystemTrayAvailable():
             log.warning("no system tray available; only the hotkeys work, quit with Ctrl+C or kill")
         self.tray.show()
@@ -388,6 +473,13 @@ class App(QtCore.QObject):
             self.warn("These shortcuts could not be registered:\n\n" + "\n".join(errors)
                       + "\n\nChange them in the tray menu > Settings."
                       " The tray menu still offers every capture mode.")
+
+    def tray_activated(self, reason):
+        """F-45: a left click on the tray icon starts a region capture. Double and middle click do
+        nothing; on macOS every click opens the menu, so the click is not used there."""
+        if reason == QtWidgets.QSystemTrayIcon.ActivationReason.Trigger and sys.platform != "darwin":
+            log.info("tray icon clicked")
+            self.tray_click.start()
 
     def reserve(self, keys):
         """Reserve `keys` with the system (F-42) and connect them; returns user-readable errors."""
@@ -513,7 +605,7 @@ class App(QtCore.QObject):
             else:  # an overlay over the region would itself turn into step images
                 log.info("%s ignored: a step recording is running", mode)
                 self.tray.showMessage("screenshot", "A step recording is running. Stop it first with "
-                                      f"{self.settings['hotkeys']['steps']} or the tray menu.")
+                                      f"{self.settings['hotkeys']['steps']}, the tray menu or its Stop button.")
             return
         if self.editor.isVisible():  # F-06: never in the image; hidden through a whole Steps recording
             self.editor.hide()
@@ -564,6 +656,8 @@ class App(QtCore.QObject):
             self.editor_back()
             return
         self.steps.problem.connect(self.warn)
+        self.steps.control.stop.clicked.connect(self.stop_steps)
+        self.steps.control.cancel.clicked.connect(self.cancel_steps)
         self.update_menu()
 
     def editor_back(self):
@@ -579,6 +673,36 @@ class App(QtCore.QObject):
         self.tray.showMessage("screenshot", f"{steps.n} step images in {steps.folder}")
         self.restore_editor = False
         self.open_editor(self.editor.open_steps, steps.folder, shot)  # F-17: nothing into the clipboard
+
+    def cancel_steps(self):
+        """F-18 Cancel: discard the recording, its folder included; no final image, no editor.
+        With images the user is asked once first."""
+        steps = self.steps
+        if steps.n:
+            steps.quiet_until = float("inf")  # a click on the question is no step
+            yes = self.ask_cancel(steps.n)
+            steps.quiet_until = time.monotonic()  # also for its click still on the way from the listener
+            if not yes or self.steps is not steps:  # kept, or stopped by the shortcut meanwhile
+                log.info("steps cancel %s", "declined" if not yes else "dropped: the recording already stopped")
+                return
+        self.steps = None
+        self.update_menu()
+        try:
+            names = steps.cancel()
+            log.info("steps cancelled: deleted %s with %d images (%s)", steps.folder, len(names), ", ".join(names))
+        except (OSError, ValueError) as e:
+            log.exception("steps cancelled, but could not delete %s", steps.folder)
+            self.warn(f"The step recording was cancelled, but its folder could not be deleted:\n{e}")
+        self.editor_back()
+
+    def ask_cancel(self, n):
+        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, "screenshot",
+                                    f"Discard this step recording? Its {n} image{'' if n == 1 else 's'} and"
+                                    " folder are deleted.",
+                                    QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.No)
+        box.setDefaultButton(QtWidgets.QMessageBox.StandardButton.No)
+        box.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)  # above the control window
+        return box.exec() == QtWidgets.QMessageBox.StandardButton.Yes
 
     def open_editor(self, method, *args):
         try:

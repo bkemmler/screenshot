@@ -94,6 +94,51 @@ def test_strip_shows_captures_and_a_click_opens_one(ed, tmp_path):
     assert ed.entry == first and ed.image.pixelColor(5, 5) == QtGui.QColor("blue")
 
 
+def strip_with_three(ed, tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    older = make_image(out / "2026-12-18_10-00-00_region.png", "blue")
+    folder = out / "2026-12-18_10-00-01_steps"
+    make_image(folder / "001.png", "red")
+    make_image(folder / "002.png", "green")
+    newest = make_image(out / "2026-12-18_10-00-02_region.png", "yellow")
+    ed.open_capture(newest, None)
+    assert QtTest.QTest.qWaitForWindowActive(ed)  # shortcuts need the real focus
+    opened = []
+    real = ed.open_entry
+    monkeypatch.setattr(ed, "open_entry", lambda p: (opened.append(p), real(p)))
+    return older, folder, newest, opened
+
+
+def test_enter_in_the_strip_opens_the_marked_entry_and_keeps_the_focus(ed, tmp_path, monkeypatch):
+    older, folder, newest, opened = strip_with_three(ed, tmp_path, monkeypatch)
+    ed.strip.setFocus()
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Right)  # only moves the mark
+    assert ed.strip.currentRow() == 1 and ed.entry == newest and opened == []
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Return)
+    assert opened == [folder] and ed.entry == folder and ed.page == 0  # a recording at its first image
+    assert ed.image.pixelColor(5, 5) == QtGui.QColor("red") and ed.strip.hasFocus()
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Right)
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Enter)  # keypad Enter
+    assert opened == [folder, older] and ed.entry == older and ed.strip.hasFocus()
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_R)  # tool shortcuts still work in the strip
+    assert ed.tool == "frame"
+
+
+def test_arrow_keys_outside_the_strip_leave_the_mark(ed, tmp_path, monkeypatch):
+    _older, _folder, newest, opened = strip_with_three(ed, tmp_path, monkeypatch)
+    ed.view.setFocus()
+    for key in (Qt.Key.Key_Right, Qt.Key.Key_Left, Qt.Key.Key_Down, Qt.Key.Key_Return):
+        QtTest.QTest.keyClick(ed.view, key)
+    assert ed.strip.currentRow() == 0 and ed.entry == newest and opened == []
+
+
+def test_a_click_in_the_strip_opens_once(ed, tmp_path, monkeypatch):
+    older, _folder, _newest, opened = strip_with_three(ed, tmp_path, monkeypatch)
+    vp = ed.strip.viewport()
+    QtTest.QTest.mouseClick(vp, Qt.MouseButton.LeftButton, pos=ed.strip.visualItemRect(ed.strip.item(2)).center())
+    assert opened == [older] and ed.entry == older
+
+
 # --- pixelation (F-21) -------------------------------------------------------------------------
 
 def test_pixelate_makes_uniform_blocks(qapp):

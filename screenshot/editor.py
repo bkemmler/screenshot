@@ -476,7 +476,14 @@ class Editor(QtWidgets.QMainWindow):
         self.strip.setMovement(QtWidgets.QListView.Movement.Static)
         self.strip.setIconSize(THUMB)
         self.strip.setFixedHeight(THUMB.height() + 48)
-        self.strip.itemClicked.connect(lambda item: self.open_entry(Path(item.data(Qt.ItemDataRole.UserRole))))
+        self.strip.itemClicked.connect(self.open_item)
+        # F-29: not itemActivated, which fires on a single or double click depending on the platform
+        # and not for Enter on macOS; a shortcut on the strip only acts while it has the focus
+        enter = QtGui.QAction(self.strip)
+        enter.setShortcuts([QtGui.QKeySequence(Qt.Key.Key_Return), QtGui.QKeySequence(Qt.Key.Key_Enter)])
+        enter.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
+        enter.triggered.connect(lambda: self.open_item(self.strip.currentItem()))
+        self.strip.addAction(enter)
         central = QtWidgets.QWidget()
         box = QtWidgets.QVBoxLayout(central)
         box.setContentsMargins(0, 0, 0, 0)
@@ -518,8 +525,12 @@ class Editor(QtWidgets.QMainWindow):
         else:
             self.present()
 
+    def open_item(self, item):
+        if item is not None:
+            self.open_entry(Path(item.data(Qt.ItemDataRole.UserRole)))
+
     def open_entry(self, path):
-        """A click in the strip (F-26)."""
+        """A click in the strip (F-26) or Enter on its marked entry (F-29)."""
         if path == self.entry:
             return
         if path.is_dir():
