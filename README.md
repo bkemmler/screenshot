@@ -28,7 +28,7 @@ Quit (or press `Ctrl+C` in the terminal).
 | Default | Action |
 |---|---|
 | `Ctrl+Alt+R` | Region: drag a rectangle on the frozen screen image. `Esc` or right click cancels. |
-| `Ctrl+Alt+F` | Fullscreen: the screen under the mouse pointer. |
+| `Ctrl+Alt+F` | Fullscreen: with one screen, captured at once. With several, all screens freeze and dim; the one under the pointer shows a red border, click it to capture it. `Esc` or right click cancels. |
 
 The hotkeys are reserved with the X server (`XGrabKey`): while screenshot runs, the key
 combination does not reach other applications. If another program already holds a

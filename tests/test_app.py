@@ -34,6 +34,65 @@ def test_fullscreen_saves_copies_and_previews(qapp, tmp_path, monkeypatch):
     assert a.preview.isVisible() and files[0].name in a.preview.windowTitle()
 
 
+class FakeScreen:
+    """Offscreen Qt has one screen; two of these side by side stand in for a dual-head setup."""
+    def __init__(self, x, color):
+        self.x, self.color = x, color
+
+    def name(self):
+        return f"fake{self.x}"
+
+    def geometry(self):
+        return QtCore.QRect(self.x, 0, 100, 80)
+
+    def grabWindow(self, _):
+        pixmap = QtGui.QPixmap(100, 80)
+        pixmap.fill(self.color)
+        return pixmap
+
+
+def two_screens(monkeypatch):
+    screens = [FakeScreen(0, QtGui.QColor("blue")), FakeScreen(100, QtGui.QColor("green"))]
+    monkeypatch.setattr(app_module.QtGui.QGuiApplication, "screens", staticmethod(lambda: screens))
+
+
+def test_fullscreen_click_captures_clicked_screen(qapp, tmp_path, monkeypatch):
+    two_screens(monkeypatch)
+    a = make_app(tmp_path, monkeypatch)
+    a.capture("fullscreen")
+    overlays = a.selector.overlays
+    assert [o.isVisible() for o in overlays] == [True, True]
+    assert not (tmp_path / "out").exists()  # nothing before the click
+    a.capture("region")  # ignored while the picker is open
+    QtTest.QTest.mouseClick(overlays[1], Qt.MouseButton.LeftButton, pos=QtCore.QPoint(5, 5))
+    assert a.selector is None and not any(o.isVisible() for o in overlays)
+    files = list((tmp_path / "out").iterdir())
+    assert len(files) == 1 and files[0].name.endswith("_fullscreen.png")
+    assert QtGui.QImage(str(files[0])).pixelColor(50, 40) == QtGui.QColor("green")
+
+
+def test_fullscreen_pointer_screen_is_undimmed(qapp, tmp_path, monkeypatch):
+    two_screens(monkeypatch)
+    a = make_app(tmp_path, monkeypatch)
+    a.capture("fullscreen")
+    monkeypatch.setattr(app_module.QtGui.QCursor, "pos", staticmethod(lambda: QtCore.QPoint(150, 40)))
+    dimmed, hot = (o.grab().toImage() for o in a.selector.overlays)
+    assert hot.pixelColor(50, 40) == QtGui.QColor("green") and hot.pixelColor(1, 1) == app_module.RED
+    assert dimmed.pixelColor(50, 40) != QtGui.QColor("blue")
+    QtTest.QTest.keyClick(a.selector.overlays[0], Qt.Key.Key_Escape)
+
+
+def test_fullscreen_cancel(qapp, tmp_path, monkeypatch):
+    two_screens(monkeypatch)
+    a = make_app(tmp_path, monkeypatch)
+    a.capture("fullscreen")
+    QtTest.QTest.keyClick(a.selector.overlays[0], Qt.Key.Key_Escape)
+    assert a.selector is None
+    a.capture("fullscreen")
+    QtTest.QTest.mouseClick(a.selector.overlays[1], Qt.MouseButton.RightButton, pos=QtCore.QPoint(5, 5))
+    assert a.selector is None and not (tmp_path / "out").exists()
+
+
 def test_region_drag(qapp, tmp_path, monkeypatch):
     a = make_app(tmp_path, monkeypatch)
     a.hotkeys.triggered.emit("region")

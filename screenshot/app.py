@@ -71,6 +71,59 @@ class RegionSelector(QtWidgets.QWidget):
         self.done.emit(pixmap)
 
 
+class ScreenPicker(QtCore.QObject):
+    """One overlay per screen, each showing its screen frozen; a left click captures the
+    clicked screen (F-03). Emits `done` with its pixmap, or None if cancelled by Esc or right click."""
+    done = QtCore.Signal(object)
+
+    def __init__(self, screens):
+        super().__init__()
+        shots = [s.grabWindow(0) for s in screens]  # grab all before any overlay covers a screen
+        self.overlays = [ScreenOverlay(self, s, shot) for s, shot in zip(screens, shots)]
+        self.overlays[0].grabKeyboard()  # one grab suffices: Esc arrives there wherever the pointer is
+
+    def finish(self, pixmap):
+        self.overlays[0].releaseKeyboard()
+        for o in self.overlays:
+            o.close()
+        self.done.emit(pixmap)
+
+
+class ScreenOverlay(QtWidgets.QWidget):
+    def __init__(self, picker, screen, shot):
+        super().__init__(None, OVERLAY_FLAGS)
+        self.picker, self.name, self.shot = picker, screen.name(), shot
+        self.setGeometry(screen.geometry())
+        self.show()
+
+    def paintEvent(self, _):
+        p = QtGui.QPainter(self)
+        p.drawPixmap(self.rect(), self.shot)
+        # asking the cursor instead of tracking enter/leave also covers the pointer already being here at show()
+        if self.geometry().contains(QtGui.QCursor.pos()):
+            p.setPen(QtGui.QPen(RED, 4))
+            p.drawRect(self.rect().adjusted(2, 2, -2, -2))
+        else:
+            p.fillRect(self.rect(), QtGui.QColor(0, 0, 0, 110))
+
+    def enterEvent(self, _):
+        self.update()
+
+    def leaveEvent(self, _):
+        self.update()
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton:
+            log.info("fullscreen: screen %s picked", self.name)
+            self.picker.finish(self.shot)
+        else:
+            self.picker.finish(None)
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key.Key_Escape:
+            self.picker.finish(None)
+
+
 class App(QtCore.QObject):
     def __init__(self, settings, settings_path):
         super().__init__()
@@ -122,19 +175,23 @@ class App(QtCore.QObject):
         log.info("capture requested: %s", mode)
         if self.selector is not None:
             return
-        screen = QtGui.QGuiApplication.screenAt(QtGui.QCursor.pos()) or QtGui.QGuiApplication.primaryScreen()
-        if mode == "fullscreen":  # F-03: the screen under the mouse pointer
-            self.deliver(screen.grabWindow(0), mode)
+        if mode == "fullscreen":  # F-03: the user clicks the screen to capture
+            screens = QtGui.QGuiApplication.screens()
+            if len(screens) == 1:  # nothing to choose
+                self.deliver(screens[0].grabWindow(0), mode)
+                return
+            self.selector = ScreenPicker(screens)
         else:
+            screen = QtGui.QGuiApplication.screenAt(QtGui.QCursor.pos()) or QtGui.QGuiApplication.primaryScreen()
             self.selector = RegionSelector(screen)
-            self.selector.done.connect(self.region_done)
+        self.selector.done.connect(lambda pixmap: self.selection_done(pixmap, mode))
 
-    def region_done(self, pixmap):
+    def selection_done(self, pixmap, mode):
         self.selector = None
         if pixmap is None:
-            log.info("region cancelled")
+            log.info("%s cancelled", mode)
         else:
-            self.deliver(pixmap, "region")
+            self.deliver(pixmap, mode)
 
     def deliver(self, pixmap, mode):
         """Save (F-30), clipboard and preview. The latter two also run if saving fails,
