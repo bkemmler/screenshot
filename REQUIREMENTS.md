@@ -29,7 +29,7 @@ step recorder, and none combines scrolling capture, video and an editor on Linux
 |---|---|
 | Platforms | Linux (X11 only), macOS, Windows |
 | Linux under Wayland | not supported; a clear message appears at start |
-| Delivery | portable folder as a zip per platform, no installation, no admin rights |
+| Delivery | portable, no installation, no admin rights: Linux one AppImage file (`screenshot_vX.Y.Z_linux_amd64.AppImage`, changed 2026-12-19, before: zip), macOS and Windows a portable folder as a zip |
 | Signing | none; users confirm the SmartScreen warning (Windows) or release the app by hand (macOS) |
 | UI language | English, no translations |
 | Documentation | `README.md` in English |
@@ -133,7 +133,7 @@ templates, cloud upload, free colour choice, fonts, Wayland.
 | Shortcuts | real reservation per platform: X11 `XGrabKey`, Windows `RegisterHotKey`, macOS see O-3 |
 | Packaging | PyInstaller, one folder per platform |
 | Source code | Git, private GitHub repository; the client does the uploading |
-| Build | GitHub Actions: a version tag (`vX.Y.Z`) builds one zip each for Linux, macOS and Windows and stores them as a release |
+| Build | GitHub Actions: a version tag (`vX.Y.Z`) builds an AppImage for Linux and one zip each for macOS and Windows and stores them as a release |
 | Tests | automatic tests for the logic without a display (file names, coordinates, drawing, cropping); capture and shortcuts are checked by hand |
 
 The prototype `prototype.py` is throwaway code and is not developed further. Its proven
