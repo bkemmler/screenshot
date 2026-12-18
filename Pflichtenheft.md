@@ -143,8 +143,8 @@ gegen dieses Dokument und übergibt den Abnahmetest. Commits der Umsetzung trage
 
 | Nr. | Umsetzung durch | Status | Version | Commit | Abnahme durch Auftraggeber |
 |---|---|---|---|---|---|
-| M1 | Claude Opus 5.5 | umgesetzt 2026-12-18, wartet auf Abnahme | 0.1.0 | `90c2485`, `9dba6b3` (F-03 neu) | offen |
-| M2 | Claude Opus 5.5 | offen | | | |
+| M1 | Claude Opus 5.5 | abgeschlossen | 0.1.0 | `90c2485`, `9dba6b3` (F-03 neu) | abgenommen 2026-12-18 |
+| M2 | Claude Opus 5.5 | in Arbeit seit 2026-12-18 | 0.2.0 | offen | offen |
 | M3 | Claude Opus 5.5 | offen | | | |
 | M4 | Claude Opus 5.5 | offen | | | |
 | M5 | Claude Opus 5.5 | offen | 1.0.0 | | |
