@@ -59,7 +59,7 @@ step recorder, and none combines scrolling capture, video and an editor on Linux
 | F-15 | Stopping produces a final image without a mark. | ✅ approved | M3 |
 | F-16 | Every recording lies in its own subfolder `YYYY-MM-DD_HH-MM-SS_steps/` with `001.png`, `002.png` … | ✅ approved | M3 |
 | F-17 | After stopping, the editor opens. The recording appears as one entry in which the user pages through the images and edits each one. A Steps recording puts nothing into the clipboard. | ✅ approved | M4 |
-| F-18 | **Steps control window:** during every recording a small window stays on top, showing the number of click images (without the final image) and the buttons "Pause", "Stop" and "Cancel". It sits outside the frame (below right, above if there is no room) and can be moved; if the region fills the screen it lies inside and is visible in the images. Clicks on it never produce an image, and it does not take the keyboard focus. **Pause:** no images, the button reads "Resume", the frame changes colour, numbering continues afterwards, the other capture modes stay blocked. **Stop:** same as the Steps shortcut and the tray entry (F-10, F-15). **Cancel:** discards the recording: its folder is deleted, no final image, no editor; if images exist, the program asks once before. No shortcuts or tray entries for Pause and Cancel, no switch to hide the window. | ⬜ open | M5, added 2026-12-18 |
+| F-18 | **Steps control window:** during every recording a small window stays on top, showing the number of click images (without the final image) and the buttons "Pause", "Stop" and "Cancel". It sits outside the frame (below right, above if there is no room) and can be moved; if the region fills the screen it lies inside and is visible in the images. Clicks on it never produce an image, and it does not take the keyboard focus. **Pause:** no images, the button reads "Resume", the frame changes colour, numbering continues afterwards, the other capture modes stay blocked. **Stop:** same as the Steps shortcut and the tray entry (F-10, F-15). **Cancel:** discards the recording: its folder is deleted, no final image, no editor; if images exist, the program asks once before. No shortcuts or tray entries for Pause and Cancel, no switch to hide the window. | 🔧 implemented | M5, added 2026-12-18 |
 
 ### 3.3 Editor
 
@@ -74,7 +74,7 @@ step recorder, and none combines scrolling capture, video and an editor on Linux
 | F-26 | A strip shows the latest captures from the capture folder; a click opens the capture. | ✅ approved | M4 |
 | F-27 | "Always on top": a toggle in the editor toolbar keeps the editor window above all other windows. Off by default; the choice is remembered in the settings file. | ✅ approved | M4 |
 | F-28 | The editor window keeps its size and position when a new image arrives; the image is fitted into the window. Size and position are remembered until the program ends. | ✅ approved | M4 |
-| F-29 | In the strip (F-26) the arrow keys only move the mark while the strip has the focus; Enter or Return opens the marked capture (a Steps recording at its first image). The focus stays in the strip. A mouse click still opens at once. F-36 applies as for every change of image. | ⬜ open | M5, added 2026-12-18 |
+| F-29 | In the strip (F-26) the arrow keys only move the mark while the strip has the focus; Enter or Return opens the marked capture (a Steps recording at its first image). The focus stays in the strip. A mouse click still opens at once. F-36 applies as for every change of image. | 🔧 implemented | M5, added 2026-12-18 |
 
 ### 3.4 Saving
 
@@ -97,7 +97,7 @@ step recorder, and none combines scrolling capture, video and an editor on Linux
 | F-42 | The shortcuts are reserved with the system. If a combination is already taken, an error message appears. | ✅ approved | M1 |
 | F-43 | The program keeps running as a tray icon when the editor is closed. The menu there offers all capture modes, the settings, the version number and Quit. | 🔧 implemented | M5; tray with region, fullscreen, version and Quit approved in M1, window and steps in M3 |
 | F-44 | Autostart is an option, off by default. | 🔧 implemented | M5 |
-| F-45 | A left click on the tray icon starts the region capture; the right click opens the menu. Fixed to region, no setting. During a Steps recording the click is ignored like the other modes. Double and middle click have no function of their own. On macOS every click opens the menu, so it stays as it is there. | ⬜ open | M5, added 2026-12-18 |
+| F-45 | A left click on the tray icon starts the region capture; the right click opens the menu. Fixed to region, no setting. During a Steps recording the click is ignored like the other modes. Double and middle click have no function of their own. On macOS every click opens the menu, so it stays as it is there. | 🔧 implemented | M5, added 2026-12-18 |
 
 ### 3.6 Settings and operation
 
@@ -167,7 +167,7 @@ document and hands over the acceptance test. Implementation commits carry
 | M2 | Claude Opus 5.5 | 🔧 implemented | 0.2.0 | `95f5a9a`, `d7d3def` (bundle ID), `6002e8e` (workflow: the variable `ZIP` had the name of `zip`'s options variable, the Linux job did not find its archive) | pending: tests on Windows and macOS |
 | M3 | Claude Opus 5.5 | 🔧 implemented | 0.3.0 | `e8607fd` | Linux: 2026-12-18; pending: Windows and macOS |
 | M4 | Claude Opus 5.5 | 🔧 implemented | 0.4.0 | `8d56d5e` | Linux: 2026-12-18; pending: Windows and macOS |
-| M5 | Claude Opus 5.5 | 🔧 implemented | 1.0.0 | `7e8c478` | pending: test on Linux, then Windows and macOS |
+| M5 | Claude Opus 5.5 | 🔧 implemented | 1.0.0 | `7e8c478`, `85c5d0f` (F-18, F-29, F-45) | pending: test on Linux, then Windows and macOS |
 
 A milestone starts only when the client has approved the previous one. Deviations of the
 implementation from this specification are recorded here per milestone.
@@ -275,6 +275,11 @@ the icon in a real tray, a real login with autostart, and everything on Windows 
 Autostart can only be tested with the built zip, not from source. The client's acceptance
 test covers that.
 
+Addendum 2026-12-18: F-18, F-29 and F-45 were added to M5 at the client's request and built in
+`85c5d0f`; 164 automatic tests green (run by Opus 5.5 and again by Fable 5.2), the folder
+deletion for "Cancel" reviewed by Fable 5.2. They change the accepted Steps flow, so the Steps
+test is repeated in the acceptance test of M5.
+
 | Requirement | Deviation | Resolved in |
 |---|---|---|
 | F-41 | Shortcuts are typed as text (`Ctrl+Alt+R`), not recorded by pressing the keys: a combination screenshot has reserved never reaches a recording field, and on macOS Qt names Cmd "Ctrl". | stays, unless it bothers |
@@ -287,6 +292,10 @@ test covers that.
 | F-14 | A running Steps recording keeps the mark settings it started with. | stays |
 | F-43 | The icon is drawn in code (blue square, white corners, red dot); there is no icon file. | stays, unless it bothers |
 | Log | Still no rotation; the README says how to delete the log. | open, if needed |
+| F-18 | The control window is placed below right, then above, then inside a corner; never left or right of the region. A region with the full screen height therefore has it inside, visible in the images, until it is moved away. | stays, unless it bothers |
+| F-18 | "Cancel" deletes only the step images (`001.png` …) and then the empty folder. A foreign file in the folder makes the deletion fail with a message; nothing else is lost. A stop by shortcut while the question is open keeps the folder. | stays |
+| F-18 | On Windows and macOS a click on a button might take the keyboard focus from the recorded application. | test on Windows and macOS |
+| F-45 | The left click starts the selection after the same 0.4 s delay as the menu entries. | stays |
 
 ## 8. Open points and risks
 
