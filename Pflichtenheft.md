@@ -133,7 +133,42 @@ der Rahmen als eigenes Fenster außerhalb der Region.
 M2 liegt bewusst vor dem Editor: Auf Mac und Windows liegen die größten ungeprüften Risiken,
 und sie sollen sichtbar werden, bevor der größte Arbeitsanteil entsteht.
 
-## 7. Offene Punkte und Risiken
+## 7. Umsetzung
+
+Alle Meilensteine werden mit dem Modell **Claude Opus 5.5** umgesetzt (Vorgabe des
+Auftraggebers vom 2026-12-18). Die Sitzung, die Abstimmung, Prototyp und Pflichtenheft
+erstellt hat (Claude Fable 5.2), beauftragt Opus 5.5 je Meilenstein, prüft das Ergebnis
+gegen dieses Dokument und übergibt den Abnahmetest. Commits der Umsetzung tragen
+`Co-Authored-By: Claude Opus 5.5`.
+
+| Nr. | Umsetzung durch | Status | Version | Commit | Abnahme durch Auftraggeber |
+|---|---|---|---|---|---|
+| M1 | Claude Opus 5.5 | umgesetzt 2026-12-18, wartet auf Abnahme | 0.1.0 | `90c2485` | offen |
+| M2 | Claude Opus 5.5 | offen | | | |
+| M3 | Claude Opus 5.5 | offen | | | |
+| M4 | Claude Opus 5.5 | offen | | | |
+| M5 | Claude Opus 5.5 | offen | 1.0.0 | | |
+
+Ein Meilenstein beginnt erst, wenn der vorige vom Auftraggeber abgenommen ist. Abweichungen
+der Umsetzung vom Pflichtenheft werden hier je Meilenstein eingetragen.
+
+### M1: Stand und Abweichungen
+
+Geprüft: 35 automatische Tests grün (`uv run pytest`), Code von Fable 5.2 gegengelesen.
+Nicht geprüft, weil die Entwicklungsumgebung keinen Bildschirm hat: echte Reservierung der
+Tastenkürzel, Tray-Menü, echte Aufnahme, Zwischenablage, mehrere Bildschirme, HiDPI. Das
+deckt der Abnahmetest des Auftraggebers ab.
+
+| Anforderung | Abweichung | Erledigt in |
+|---|---|---|
+| F-40 | Das Kürzel löst beim Loslassen der Taste aus, nicht beim Drücken; gedrückt halten löst wiederholt aus. Grund: Solange die Taste gedrückt ist, hält die Reservierung die Tastatur, und die Bereichsauswahl bekäme kein Esc. | bleibt, außer es stört |
+| F-05 | Statt des Editors öffnet sich ein einfaches Vorschaufenster. | M4 |
+| F-43 | Tray-Menü ohne Eintrag „Settings“, Standard-Symbol statt eigenem. | M5 |
+| Technik | `PySide6-Essentials` statt des vollen PySide6 (rund 300 MB kleiner, gleiche Lizenz). | bleibt |
+| Technik | Die Versionsnummer steht nur in `VERSION`; diese Datei muss in M2 mit ins Paket. | M2 |
+| Log | Die Logdatei wächst unbegrenzt, keine Rotation. | offen, bei Bedarf |
+
+## 8. Offene Punkte und Risiken
 
 | Nr. | Punkt | Klärung |
 |---|---|---|
