@@ -708,7 +708,9 @@ class App(QtCore.QObject):
             log.info("steps cancelled: deleted %s with %d images (%s)", steps.folder, len(names), ", ".join(names))
         except (OSError, ValueError) as e:
             log.exception("steps cancelled, but could not delete %s", steps.folder)
-            self.warn(f"The step recording was cancelled, but its folder could not be deleted:\n{e}")
+            # the folder itself, readable: str(OSError) shows it as an escaped repr on Windows
+            self.warn(f"The step recording was cancelled, but its folder could not be deleted:\n{steps.folder}"
+                      f"\n\n{getattr(e, 'strerror', None) or e}")
         self.editor_back()
 
     def ask_cancel(self, n):

@@ -8,6 +8,7 @@ import pytest
 from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from screenshot import app as app_module
+from screenshot import autostart
 from screenshot.core import default_settings
 
 Qt = QtCore.Qt
@@ -468,8 +469,7 @@ def test_pause_and_resume_keep_the_numbering_and_the_block(qapp, tmp_path, monke
     steps.frame.hide()
     click(50, 40)
     a.capture("region")  # other modes stay blocked while paused
-    a.tray.activated.emit(QtWidgets.QSystemTrayIcon.ActivationReason.Trigger)
-    QtTest.QTest.qWait(app_module.MENU_DELAY_MS + 100)
+    tray(a, Reason.Trigger)
     assert a.selector is None and a.steps is steps
     assert [p.name for p in steps.folder.iterdir()] == ["001.png"] and steps.control.label.text() == "1 image"
     steps.control.pause.click()
@@ -574,9 +574,12 @@ def test_failed_cancel_deletion_is_logged_and_shown(qapp, tmp_path, monkeypatch,
 
 # --- left click on the tray icon (F-45) ------------------------------------------------------
 
-def tray(a, *reasons):
-    for r in reasons:
-        a.tray.activated.emit(r)
+def tray(a, *reasons, platform="linux"):
+    """Clicks on the tray icon as on `platform` (F-45 differs on macOS); only the clicks see it."""
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(app_module.sys, "platform", platform)
+        for r in reasons:
+            a.tray.activated.emit(r)
     QtTest.QTest.qWait(app_module.MENU_DELAY_MS + 100)
 
 
@@ -596,8 +599,7 @@ def test_tray_left_click_starts_one_region_capture(qapp, tmp_path, monkeypatch, 
 
 def test_tray_click_does_nothing_on_macos(qapp, tmp_path, monkeypatch):
     a = make_app(tmp_path, monkeypatch)
-    monkeypatch.setattr(app_module.sys, "platform", "darwin")
-    tray(a, Reason.Trigger)
+    tray(a, Reason.Trigger, platform="darwin")
     assert a.selector is None
 
 
@@ -637,7 +639,12 @@ NEW_KEYS = {"region": "Ctrl+Shift+1", "window": "Ctrl+Shift+2", "fullscreen": "C
 
 @pytest.fixture
 def settings_app(qapp, tmp_path, monkeypatch):
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))  # never the real autostart folder
+    # never the real autostart entry: the Linux one in tmp_path on every platform, so no real
+    # LaunchAgent or HKCU Run value; the platform default of these was bound at import
+    for f in (autostart.entry_file, autostart.target, autostart.entry_text, autostart.read, autostart.write,
+              autostart.remove):
+        monkeypatch.setattr(f, "__defaults__", ("linux",))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     ReservingHotkeys.taken, ReservingHotkeys.active = set(), {}
     monkeypatch.setattr(app_module.hotkeys, "Hotkeys", ReservingHotkeys)
     path = tmp_path / "settings.json"
@@ -741,7 +748,7 @@ def test_dialog_saves_and_stays_open_on_errors(settings_app, tmp_path):
 
 def test_autostart_entry_follows_the_checkbox(settings_app, tmp_path, monkeypatch):
     a = settings_app
-    exe = str(tmp_path / "portable dir" / "screenshot")
+    exe = "/opt/portable dir/screenshot"  # a Linux path: a Windows one gets its backslashes escaped in Exec
     monkeypatch.setattr(app_module.autostart, "program", lambda: exe)
     entry = tmp_path / "config" / "autostart" / "screenshot.desktop"
     keys = dict(a.settings["hotkeys"])

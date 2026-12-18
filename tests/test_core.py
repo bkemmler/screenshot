@@ -73,7 +73,10 @@ def test_remove_steps_dir_refuses_other_parent_and_symlink(qapp, tmp_path):
     with pytest.raises(ValueError):
         remove_steps_dir(folder, tmp_path)  # not directly in the capture folder it was made in
     link = tmp_path / "out" / "2026-12-18_13-05-10_steps"
-    link.symlink_to(folder, target_is_directory=True)
+    try:
+        link.symlink_to(folder, target_is_directory=True)
+    except OSError:  # Windows without Developer Mode or admin rights
+        pytest.skip("creating a symlink needs privileges here")
     with pytest.raises(ValueError):
         remove_steps_dir(link, tmp_path / "out")
     assert (folder / "001.png").exists()
