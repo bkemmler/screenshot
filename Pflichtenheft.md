@@ -157,12 +157,16 @@ document and hands over the acceptance test. Implementation commits carry
 |---|---|---|---|---|---|
 | M1 | Claude Opus 5.5 | approved | 0.1.0 | `90c2485`, `9dba6b3` (F-03 new) | 2026-12-18 |
 | M2 | Claude Opus 5.5 | implemented | 0.2.0 | `95f5a9a`, `d7d3def` (bundle ID), `6002e8e` (workflow: the variable `ZIP` had the name of `zip`'s options variable, the Linux job did not find its archive) | pending: tests on Windows and macOS |
-| M3 | Claude Opus 5.5 | open | | | |
+| M3 | Claude Opus 5.5 | open (started 2026-12-18) | 0.3.0 | | |
 | M4 | Claude Opus 5.5 | open | | | |
 | M5 | Claude Opus 5.5 | open | 1.0.0 | | |
 
 A milestone starts only when the client has approved the previous one. Deviations of the
 implementation from this specification are recorded here per milestone.
+
+Exception, decided by the client on 2026-12-18: M3 starts before M2 is approved, because the
+Windows test happens later. M3 is developed and accepted on Linux first. Accepted risk: an
+error found later on Windows or macOS may also affect the M3 code and need rework there.
 
 ### M1: state and deviations
 
