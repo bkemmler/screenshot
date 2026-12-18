@@ -92,10 +92,26 @@ def test_control_pos_above_when_no_room_below():
     assert pos == QPoint(603, 100 - 3 - 6 - 40)
 
 
-def test_control_pos_inside_the_corner_when_the_region_fills_the_screen():
-    pos = control_pos(QRect(0, 0, 1920, 1080), SIZE, AVAIL, 3)
-    assert pos == QPoint(1920 - 300 - 6, 1040 - 40 - 6)  # above the panel, inside the region
-    assert QRect(pos, SIZE).intersects(QRect(0, 0, 1920, 1080))
+def test_control_pos_right_then_left_when_no_room_above_or_below():
+    tall = QRect(100, 20, 800, 1000)  # frame 97,17 806x1006: no 40 px above or below in 0..1039
+    assert control_pos(tall, SIZE, AVAIL, 3) == QPoint(903 + 6, 1023 - 40)  # right, bottom-aligned
+    wide = QRect(1000, 20, 800, 1000)  # 300 px do not fit right of 1803 either
+    assert control_pos(wide, SIZE, AVAIL, 3) == QPoint(997 - 6 - 300, 1023 - 40)
+    for region in (tall, wide):
+        assert not QRect(control_pos(region, SIZE, AVAIL, 3), SIZE).intersects(region.adjusted(-3, -3, 3, 3))
+
+
+def test_control_pos_on_the_nearest_other_screen_when_the_region_fills_its_screen():
+    full = QRect(0, 0, 1920, 1080)
+    near, far = QRect(1920, 0, 1280, 984), QRect(-3000, 0, 1280, 1024)  # right with a 40 px panel; far left
+    assert control_pos(full, SIZE, AVAIL, 3, [far, near]) == QPoint(3200 - 300 - 6, 984 - 40 - 6)
+
+
+def test_control_pos_none_without_a_place():
+    full = QRect(0, 0, 1920, 1080)
+    assert control_pos(full, SIZE, AVAIL, 3) is None  # single screen
+    assert control_pos(full, SIZE, AVAIL, 3, [QRect(0, 0, 1920, 1040)]) is None  # a mirrored screen
+    assert control_pos(QRect(0, 0, 100, 100), QtCore.QSize(2000, 40), AVAIL, 3) is None  # wider than the screen
 
 
 def test_control_pos_stays_on_the_screen():

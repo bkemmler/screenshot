@@ -270,14 +270,17 @@ class ControlWindow(QtWidgets.QWidget):
     """Steps control window (F-18): image count, Pause/Resume, Stop, Cancel. Stays on top and
     never takes the keyboard focus (X11: WM_HINTS input false, Windows: WS_EX_NOACTIVATE,
     macOS: a non-activating panel), so typing keeps going to the recorded application.
-    Frameless, so it is moved by dragging its background."""
+    Frameless, so it is moved by dragging its background, never onto the region or its frame.
+    Built hidden; StepsRecorder places and shows it only if control_pos() finds a place, so a
+    recording without a place keeps a hidden one and every caller works unchanged."""
 
-    def __init__(self, rect, screen):
+    def __init__(self, rect):
         super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
                          | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)  # tool windows hide with an inactive app
         self.drag = None
+        self.keep_out = rect.adjusted(-BORDER, -BORDER, BORDER, BORDER)  # region and frame (F-18)
         self.label = QtWidgets.QLabel()
         self.label.setMinimumWidth(self.label.fontMetrics().horizontalAdvance("9999 images"))  # window keeps its size
         self.pause, self.stop, self.cancel = (QtWidgets.QPushButton(t) for t in ("Pause", "Stop", "Cancel"))
@@ -290,8 +293,6 @@ class ControlWindow(QtWidgets.QWidget):
         self.setToolTip("Steps recording: drag here to move")
         self.show_count(0)
         self.adjustSize()
-        self.move(control_pos(rect, self.size(), screen.availableGeometry(), BORDER))
-        self.show()
 
     def show_count(self, n):
         self.label.setText(f"{n} image{'' if n == 1 else 's'}")
@@ -308,7 +309,9 @@ class ControlWindow(QtWidgets.QWidget):
 
     def mouseMoveEvent(self, e):
         if self.drag is not None:
-            self.move(e.globalPosition().toPoint() - self.drag)
+            pos = e.globalPosition().toPoint() - self.drag
+            if not QtCore.QRect(pos, self.size()).intersects(self.keep_out):  # refused: it would be in the images
+                self.move(pos)
 
     def mouseReleaseEvent(self, _):
         self.drag = None
@@ -332,7 +335,14 @@ class StepsRecorder(QtCore.QObject):
         self.listener = mouse.Listener(on_click=self._pynput_click)
         self.folder = make_steps_dir(out)
         self.frame = Frame(self.rect)
-        self.control = ControlWindow(self.rect, screen)
+        self.control = ControlWindow(self.rect)
+        others = [s.availableGeometry() for s in QtGui.QGuiApplication.screens() if s is not screen]
+        pos = control_pos(self.rect, self.control.size(), screen.availableGeometry(), BORDER, others)
+        if pos is None:  # F-18: never in an image, so it stays hidden for good; App tells the user
+            log.info("steps: no place for the control window outside the region, recording without it")
+        else:
+            self.control.move(pos)
+            self.control.show()
         self.control.pause.clicked.connect(self.toggle_pause)
         self.clicked.connect(self.on_click)  # emitted in another thread, so queued to this one
         self.listener.start()
@@ -367,7 +377,8 @@ class StepsRecorder(QtCore.QObject):
         hit = logical_rect(QtCore.QRect(round(x), round(y), 1, 1), native_scales())
         if hit is None or not self.rect.contains(hit.topLeft()):
             return
-        # the listener reports a click before Qt does, so its position decides, not the event order
+        # the listener reports a click before Qt does, so its position decides, not the event order;
+        # only reachable if the window manager itself moved the window into the region (e.g. Alt+drag)
         if self.control.isVisible() and self.control.frameGeometry().contains(hit.topLeft()):
             log.info("steps: click on the control window ignored")
             return
@@ -605,7 +616,8 @@ class App(QtCore.QObject):
             else:  # an overlay over the region would itself turn into step images
                 log.info("%s ignored: a step recording is running", mode)
                 self.tray.showMessage("screenshot", "A step recording is running. Stop it first with "
-                                      f"{self.settings['hotkeys']['steps']}, the tray menu or its Stop button.")
+                                      f"{self.settings['hotkeys']['steps']}, the tray menu"
+                                      + (" or its Stop button." if self.steps.control.isVisible() else "."))
             return
         if self.editor.isVisible():  # F-06: never in the image; hidden through a whole Steps recording
             self.editor.hide()
@@ -659,6 +671,10 @@ class App(QtCore.QObject):
         self.steps.control.stop.clicked.connect(self.stop_steps)
         self.steps.control.cancel.clicked.connect(self.cancel_steps)
         self.update_menu()
+        if self.steps.control.isHidden():  # F-18: no place outside the region on any screen
+            log.info("steps: told the user to stop with %s or the tray menu", self.settings["hotkeys"]["steps"])
+            self.tray.showMessage("screenshot", "The region leaves no room for the Steps control window. Stop the"
+                                  f" recording with {self.settings['hotkeys']['steps']} or the tray menu.")
 
     def editor_back(self):
         """A capture that was cancelled or failed brings back the editor it hid (F-06)."""

@@ -396,19 +396,51 @@ def test_control_window_shows_the_count_and_sits_below_right(qapp, tmp_path, mon
     a.editor.hide()
 
 
-def test_control_window_is_moved_by_dragging(qapp, tmp_path, monkeypatch, fake_pynput):
-    a = make_app(tmp_path, monkeypatch)
-    c = start_steps(a).control
-    start = c.pos()
+def drag(c, by):
     QtTest.QTest.mousePress(c, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(2, 2))
     # QTest.mouseMove sends no button state offscreen, so the move event is sent by hand
     move = QtGui.QMouseEvent(QtCore.QEvent.Type.MouseMove, QtCore.QPointF(2, 2),
-                             QtCore.QPointF(c.mapToGlobal(QtCore.QPoint(2, 2)) + QtCore.QPoint(30, -15)),
+                             QtCore.QPointF(c.mapToGlobal(QtCore.QPoint(2, 2)) + by),
                              Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
     QtWidgets.QApplication.sendEvent(c, move)
     QtTest.QTest.mouseRelease(c, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(2, 2))
-    assert c.pos() == start + QtCore.QPoint(30, -15)
+
+
+def test_control_window_is_moved_by_dragging_but_not_into_the_region(qapp, tmp_path, monkeypatch, fake_pynput):
+    a = make_app(tmp_path, monkeypatch)
+    steps = start_steps(a)
+    c = steps.control
+    start = c.pos()
+    drag(c, QtCore.QPoint(30, 15))
+    assert c.pos() == start + QtCore.QPoint(30, 15)
+    drag(c, QtCore.QPoint(-30, -30))  # its top edge would reach the frame
+    assert c.pos() == start + QtCore.QPoint(30, 15) and not c.geometry().intersects(steps.frame.geometry())
+    drag(c, QtCore.QPoint(0, -21))  # just outside the frame: allowed
+    assert c.geometry().top() == steps.frame.geometry().bottom() + 1
     a.capture("steps")
+
+
+def test_no_control_window_when_the_region_fills_the_only_screen(qapp, tmp_path, monkeypatch, fake_pynput, caplog):
+    caplog.set_level("INFO", "screenshot")
+    messages = []
+    a = make_app(tmp_path, monkeypatch)
+    monkeypatch.setattr(a.tray, "showMessage", lambda *args: messages.append(args[1]))
+    a.hotkeys.triggered.emit("steps")
+    size = a.selector.size()
+    QtTest.QTest.mousePress(a.selector, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(-1, -1))  # 0,0 means centre
+    QtTest.QTest.mouseRelease(a.selector, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(size.width(), size.height()))
+    steps = a.steps
+    assert steps.rect.size() == size and not steps.control.isVisible()
+    assert "Ctrl+Alt+S or the tray menu" in messages[0] and "no place for the control window" in caplog.text
+    steps.frame.hide()  # offscreen Qt ignores the mask
+    click(50, 40)
+    assert [p.name for p in steps.folder.iterdir()] == ["001.png"]
+    a.capture("region")
+    assert messages[-1].endswith("the tray menu.")  # no Stop button to point at
+    a.hotkeys.triggered.emit("steps")
+    assert a.steps is None and sorted(p.name for p in steps.folder.iterdir()) == ["001.png", "002.png"]
+    assert not steps.control.isVisible() and a.editor.isVisible()
+    a.editor.hide()
 
 
 def test_click_on_the_control_window_inside_the_region_makes_no_image(qapp, tmp_path, monkeypatch, fake_pynput,

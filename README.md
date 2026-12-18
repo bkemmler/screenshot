@@ -140,11 +140,15 @@ Steps records a click-by-click sequence of one region:
    editor opens on the first image; page through all steps with `< Prev` / `Next >` (see
    [Editor](#editor)).
 
-**Control window:** during the whole recording a small window stays on top, below right
-of the frame (above it if there is no room on that screen; inside a corner of the region
-if the region fills the screen, and then it is visible in the images). Drag its background
-to move it. It shows the number of click images (the final image is not counted) and three
-buttons; clicking it never makes an image, even where it lies inside the region, and it
+**Control window:** during the whole recording a small window stays on top. It never
+appears in an image: it always lies outside the region and its frame, below right of the
+frame, otherwise above, right or left of it on the same screen. If the region leaves no
+room on its screen, it goes to the bottom-right corner of the nearest other screen. With a
+single screen filled by the region there is no control window: a tray message says to stop
+with the Steps hotkey (the current one is shown) or the tray menu, and there is no Pause or
+Cancel for that recording. Drag its background to move it, also to another screen; a move
+onto the region or its frame is not carried out. It shows the number of click images (the
+final image is not counted) and three buttons; clicking it never makes an image, and it
 does not take the keyboard focus from the application you are recording.
 
 - **Pause** / **Resume**: while paused, clicks make no image, the frame turns orange and
@@ -396,11 +400,11 @@ The Linux build pulls in `evdev` (a dependency of `pynput`, unused by screenshot
   may show that change. If the tray menu is drawn by the panel rather than by screenshot
   and lies inside the region, choosing Stop steps there adds one image.
 - Quitting during a Steps recording keeps the images so far but writes no final image.
-- Steps control window: it is placed below, above or inside the region, never to its left
-  or right; a region filling the screen height therefore has it inside a corner. It is
-  kept out of the focus with Qt's "does not accept focus" flags (X11: input hint off,
-  Windows: no-activate tool window, macOS: non-activating panel); this is untested on
-  Windows and macOS.
+- Steps control window: only screenshot's own drag is kept off the region. A window manager
+  move (e.g. `Alt`+drag on Linux) can still put it there; clicks on it then still make no
+  image, but it is visible in the images. It is kept out of the focus with Qt's "does not
+  accept focus" flags (X11: input hint off, Windows: no-activate tool window, macOS:
+  non-activating panel); this is untested on Windows and macOS.
 - Editor: line widths and font sizes are in image pixels, so on a HiDPI capture they look
   thinner on screen than on a 100 % capture. Small images are shown at 100 %, never enlarged.
   Text and Number are resized with the size list, not with handles; frames and blur areas
@@ -426,7 +430,8 @@ registration and event handling with faked system calls, the capture flow with
 simulated mouse and keyboard input, window hit-testing and the X11 window list against a
 fake display, native-to-logical coordinate mapping, the Steps folder, numbering, click
 mark and recording flow with a faked click listener (including the control window: its
-placement, clicks on it, Pause/Resume, Stop, and Cancel deleting only the recording's own
+placement on all four sides, on another screen or not at all, refused drags onto the
+region, clicks on it, Pause/Resume, Stop, and Cancel deleting only the recording's own
 folder), the tray icon click, and the editor (all tools driven with
 simulated mouse and keys, undo/redo, blur, crop, saving rules, Steps paging, strip with
 click and `Enter`, settings memory), the settings dialog (validation, changing shortcuts with fallback when one is taken,

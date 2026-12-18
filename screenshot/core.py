@@ -218,20 +218,25 @@ def remove_steps_dir(folder, out):
     return names
 
 
-def control_pos(region, size, avail, border, gap=6):
-    """Top-left of the Steps control window (F-18), all in global logical pixels: below the
-    frame around `region`, right-aligned; above it if there is no room below on the screen's
-    available area `avail`; otherwise inside the bottom-right corner of the region."""
-    x = min(max(region.right() + border - size.width() + 1, avail.left()), avail.right() - size.width() + 1)
-    below = region.bottom() + border + gap + 1
-    above = region.top() - border - gap - size.height()
-    if below + size.height() - 1 <= avail.bottom():
-        return QtCore.QPoint(x, below)
-    if above >= avail.top():
-        return QtCore.QPoint(x, above)
-    inner = region & avail
-    return QtCore.QPoint(max(inner.right() - size.width() - gap + 1, inner.left()),
-                         max(inner.bottom() - size.height() - gap + 1, inner.top()))
+def control_pos(region, size, avail, border, others=(), gap=6):
+    """Top-left of the Steps control window (F-18), all in global logical pixels, or None if
+    there is no place. It never touches `region` or its frame (`border` wide): below the frame,
+    right-aligned, otherwise above, right or left of it, within the region screen's available
+    area `avail`; otherwise in the bottom-right corner of the nearest other screen's available
+    area in `others`."""
+    w, h = size.width(), size.height()
+    frame = region.adjusted(-border, -border, border, border)
+    x = min(max(frame.right() - w + 1, avail.left()), avail.right() - w + 1)
+    y = min(max(frame.bottom() - h + 1, avail.top()), avail.bottom() - h + 1)
+    near = [(avail, QtCore.QPoint(x, frame.bottom() + gap + 1)), (avail, QtCore.QPoint(x, frame.top() - gap - h)),
+            (avail, QtCore.QPoint(frame.right() + gap + 1, y)), (avail, QtCore.QPoint(frame.left() - gap - w, y))]
+    far = [(a, QtCore.QPoint(a.right() - w - gap + 1, a.bottom() - h - gap + 1))
+           for a in sorted(others, key=lambda a: (a.center() - region.center()).manhattanLength())]
+    for area, pos in near + far:
+        box = QtCore.QRect(pos, size)
+        if area.contains(box) and not box.intersects(frame):  # mirrored screens overlap the region
+            return pos
+    return None
 
 
 def save_step(pixmap, folder, n):
