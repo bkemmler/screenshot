@@ -1,8 +1,9 @@
 # Requirements specification `screenshot`
 
-As of 2026-12-18, document version 3 (renamed from `Pflichtenheft.md` to `REQUIREMENTS.md`, status symbols).
-Basis: the alignment of 2026-12-18 (questions Q1 to Q40) and the
-[feasibility report](Machbarkeit.md) (German).
+As of 2026-12-18, document version 4 (F-05 refined after a second alignment: F-05, F-06, F-17,
+F-25, F-27, F-28, F-32, F-36).
+Basis: the alignment of 2026-12-18 (questions Q1 to Q40), the alignment on F-05 of the same
+day (questions Q1 to Q17) and the [feasibility report](Machbarkeit.md) (German).
 
 **Status values** used for requirements and milestones:
 
@@ -43,7 +44,8 @@ step recorder, and none combines scrolling capture, video and an editor on Linux
 | F-02 | **Window:** on hover the window under the pointer is highlighted; a click captures it including its title bar. | 🔧 implemented | M3 |
 | F-03 | **Fullscreen:** with several screens the user picks the screen with a click; the screen under the pointer is highlighted, `Esc` or a right click cancels. The capture shows the state at the moment of triggering. With a single screen the capture happens at once. (Changed on 2026-12-18 at the client's request; before: the screen under the pointer, without a click.) | ✅ approved | M1 |
 | F-04 | The mouse pointer is not visible in the images. | ✅ approved | M1 |
-| F-05 | After every capture the editor opens with the image, and the image is in the clipboard. | ⬜ open | clipboard approved in M1; a plain preview window stands in for the editor until M4 |
+| F-05 | After every capture (region, window, fullscreen) the editor opens with the image; there is no switch to turn this off. There is exactly one editor window: it is reused and comes to the front with the focus. The unedited original is in the clipboard at once. Fixed order: save, clipboard, editor; an error in one step is logged and shown as a tray message and does not stop the following steps. | ⬜ open | clipboard approved in M1; a plain preview window stands in for the editor, unchanged, until M4 |
+| F-06 | When a capture is triggered, a visible editor is hidden first, so that it never appears in the image; the resulting delay of about 0.1 to 0.2 s is accepted. During a Steps recording the editor stays hidden from start to stop. | ⬜ open | M4 |
 
 ### 3.2 Steps (step recorder)
 
@@ -56,7 +58,7 @@ step recorder, and none combines scrolling capture, video and an editor on Linux
 | F-14 | The click position is marked with a ring and the running step number. Ring and number can be switched off separately in the settings. The mark must not make the clicked element unreadable. | 🔧 implemented | M3, via `steps.ring` and `steps.number` in the settings file; dialog see F-51 |
 | F-15 | Stopping produces a final image without a mark. | 🔧 implemented | M3 |
 | F-16 | Every recording lies in its own subfolder `YYYY-MM-DD_HH-MM-SS_steps/` with `001.png`, `002.png` … | 🔧 implemented | M3 |
-| F-17 | After stopping, the editor opens. The recording appears as one entry in which the user pages through the images and edits each one. | ⬜ open | M4 |
+| F-17 | After stopping, the editor opens. The recording appears as one entry in which the user pages through the images and edits each one. A Steps recording puts nothing into the clipboard. | ⬜ open | M4 |
 
 ### 3.3 Editor
 
@@ -67,8 +69,10 @@ step recorder, and none combines scrolling capture, video and an editor on Linux
 | F-22 | Annotations stay movable, resizable and deletable while editing. | ⬜ open | M4 |
 | F-23 | Undo and redo for all editing steps. | ⬜ open | M4 |
 | F-24 | Per tool: colour from a fixed palette and line width or font size. The last choice is remembered. | ⬜ open | M4 |
-| F-25 | "Copy" puts the edited image into the clipboard. | ⬜ open | M4 |
+| F-25 | "Copy" puts the edited image into the clipboard. Without "Copy" the clipboard keeps the unedited original (F-05). | ⬜ open | M4 |
 | F-26 | A strip shows the latest captures from the capture folder; a click opens the capture. | ⬜ open | M4 |
+| F-27 | "Always on top": a toggle in the editor toolbar keeps the editor window above all other windows. Off by default; the choice is remembered in the settings file. | ⬜ open | M4 |
+| F-28 | The editor window keeps its size and position when a new image arrives; the image is fitted into the window. Size and position are remembered until the program ends. | ⬜ open | M4 |
 
 ### 3.4 Saving
 
@@ -76,10 +80,11 @@ step recorder, and none combines scrolling capture, video and an editor on Linux
 |---|---|---|---|
 | F-30 | Every capture is stored at once and unchanged as PNG in the capture folder: `YYYY-MM-DD_HH-MM-SS_<mode>.png`. | ✅ approved | M1 |
 | F-31 | The capture folder is configurable. Default: subfolder `screenshot` in the user's pictures folder. | ✅ approved | M1, via `capture_dir` in the settings file; dialog see F-51 |
-| F-32 | "Save" writes the edited version next to the original: `…_edited.png`. The original stays unchanged. | ⬜ open | M4 |
+| F-32 | "Save" writes the edited version next to the original: `…_edited.png`. The original stays unchanged. There is one edited version per capture: editing the same capture again overwrites it; "Save as" keeps variants. | ⬜ open | M4 |
 | F-33 | "Save as" asks for location and format (PNG or JPG). | ⬜ open | M4 |
 | F-34 | There is no project format. Annotations cannot be changed individually after closing. | ⬜ open | M4 |
 | F-35 | Nothing is deleted automatically. | ✅ approved | M1 |
+| F-36 | Unsaved annotations are saved silently as `…_edited.png` (F-32) on every change of image (a new capture, a click in the strip F-26) and when the editor window is closed; no question is asked. An image without annotations produces no `…_edited.png`. | ⬜ open | M4 |
 
 ### 3.5 Shortcuts and background operation
 
@@ -222,6 +227,7 @@ Windows and macOS. The client's acceptance test covers that.
 | Operation | While a recording runs, the other capture modes are ignored with a log line and a tray message; only the Steps shortcut stops it. | stays |
 | Technology | New dependency `pynput` as planned; on macOS it brings `pyobjc`, which the window list uses. On Linux it needs `evdev`, which is compiled during the build. | stays |
 | O-2 | On macOS, Steps needs the Accessibility / Input Monitoring permission; a missing permission is logged about 1.5 s after the start. | test on macOS |
+| F-05 | Reported by the client on 2026-12-18 (Cinnamon/X11): a right click on the title bar of the preview window makes the window disappear. Cause not known yet. | open; to be investigated in M3, needs the terminal output of a run with 0.3.0 |
 
 ## 8. Open points and risks
 
