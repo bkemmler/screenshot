@@ -36,6 +36,12 @@ def _register(hotkey_id, mask, vk):
     return ctypes.get_last_error()
 
 
+def _unregister(hotkey_id):
+    """UnregisterHotKey for the calling thread; returns 0 or the Windows error code."""
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    return 0 if user32.UnregisterHotKey(None, hotkey_id) else ctypes.get_last_error()
+
+
 class _Filter(QtCore.QAbstractNativeEventFilter):
     def __init__(self, on_hotkey):
         super().__init__()
@@ -76,6 +82,14 @@ class Hotkeys(QtCore.QObject):
                 log.info("hotkey %s -> %s", text, mode)
         self._filter = _Filter(self._fire)  # keep a reference: Qt does not own the filter
         QtCore.QCoreApplication.instance().installNativeEventFilter(self._filter)
+
+    def close(self):
+        """Release every registration, e.g. before reserving changed shortcuts (F-41)."""
+        for hotkey_id in self._modes:
+            if err := _unregister(hotkey_id):
+                log.error("UnregisterHotKey id %s failed (Windows error %s)", hotkey_id, err)
+        self._modes = {}
+        QtCore.QCoreApplication.instance().removeNativeEventFilter(self._filter)
 
     def _fire(self, hotkey_id):
         mode = self._modes.get(hotkey_id)

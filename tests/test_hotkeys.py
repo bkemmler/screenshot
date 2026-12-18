@@ -65,6 +65,9 @@ class FakeDisplay:
     def sync(self):
         pass
 
+    def close(self):
+        self.closed = True
+
     def fileno(self):
         return self.r
 
@@ -89,6 +92,13 @@ def test_grab_all_lock_variants(qapp, fake):
     hk = X11Hotkeys({"region": "Ctrl+Alt+R", "fullscreen": "Ctrl+Alt+F"})
     assert hk.errors == []
     assert hk._d.grabs == {(k, CTRL_ALT | lock) for k in (27, 41) for lock in LOCK_VARIANTS}
+
+
+def test_close_releases_every_grab(qapp, fake):
+    hk = X11Hotkeys({"region": "Ctrl+Alt+R", "fullscreen": "Ctrl+Alt+F"})
+    d = hk._d
+    hk.close()
+    assert d.grabs == set() and d.closed and hk._modes == {} and not hk._notifier.isEnabled()
 
 
 def test_taken_combination_is_reported_and_released(qapp, fake):

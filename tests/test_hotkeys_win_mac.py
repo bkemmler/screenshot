@@ -80,6 +80,14 @@ def test_win_registers_and_fires(qapp, monkeypatch):
     assert fired == ["fullscreen"]
 
 
+def test_win_close_unregisters(qapp, monkeypatch):
+    hk, _ = win_hotkeys(qapp, monkeypatch, taken={ord("F")})
+    released = []
+    monkeypatch.setattr(hotkeys_win, "_unregister", lambda hotkey_id: released.append(hotkey_id) or 0)
+    hk.close()
+    assert released == [1] and hk._modes == {}
+
+
 def test_win_taken_combination_is_reported(qapp, monkeypatch):
     hk, _ = win_hotkeys(qapp, monkeypatch, taken={ord("F")})
     assert hk.errors == ["Ctrl+Alt+F (fullscreen) is already used by another program"]
@@ -93,6 +101,7 @@ class FakeCarbon:
     def __init__(self, status):
         self.status, self.registered, self.handler = status, [], None
         self.event_id = None
+        self.unregistered, self.removed = [], None
 
     def GetApplicationEventTarget(self):
         return 42
@@ -107,6 +116,14 @@ class FakeCarbon:
 
     def GetEventParameter(self, _event, _name, _type, _actual, _size, _out_size, data):
         data._obj.signature, data._obj.id = self.event_id
+        return 0
+
+    def UnregisterEventHotKey(self, ref):
+        self.unregistered.append(ref)
+        return 0
+
+    def RemoveEventHandler(self, ref):
+        self.removed = ref
         return 0
 
 
@@ -128,6 +145,14 @@ def test_mac_registers_exclusively_and_fires(qapp, monkeypatch):
     assert hk._on_event(None, None, None) == hotkeys_mac.EVENT_NOT_HANDLED_ERR
     qapp.processEvents()
     assert fired == ["region"]
+
+
+def test_mac_close_unregisters_and_removes_the_handler(qapp, monkeypatch):
+    hk, carbon = mac_hotkeys(monkeypatch, {0x03: hotkeys_mac.EVENT_HOTKEY_EXISTS_ERR})
+    refs = list(hk._refs)
+    hk.close()
+    assert carbon.unregistered == refs and len(refs) == 1
+    assert carbon.removed is hk._handler_ref and hk._modes == {} and hk._refs == []
 
 
 def test_mac_conflicts_are_reported(qapp, monkeypatch):

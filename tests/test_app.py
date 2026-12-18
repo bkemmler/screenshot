@@ -1,9 +1,10 @@
 """Capture flow on the offscreen platform, platform hotkeys replaced by a stub."""
+import json
 import sys
 import types
 
 import pytest
-from PySide6 import QtCore, QtGui, QtTest
+from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from screenshot import app as app_module
 from screenshot.core import default_settings
@@ -150,7 +151,7 @@ def test_taken_hotkey_shows_warning(qapp, tmp_path, monkeypatch):
     a = make_app(tmp_path, monkeypatch, ["Ctrl+Alt+F (fullscreen) is already used by another program"])
     assert a.box.isVisible()
     assert "Ctrl+Alt+F (fullscreen) is already used" in a.box.text()
-    assert str(tmp_path / "settings.json") in a.box.text()
+    assert "tray menu > Settings" in a.box.text()
 
 
 def test_no_x_connection_keeps_running(qapp, tmp_path, monkeypatch):
@@ -366,3 +367,156 @@ def test_steps_without_pynput_backend_warns(qapp, tmp_path, monkeypatch, caplog)
     assert start_steps(a) is None
     assert "could not start the step recording" in caplog.text and "could not start" in a.box.text()
     assert a.steps_action.text().startswith("Steps")
+
+
+# --- settings dialog, changing shortcuts, icon (F-41, F-43, F-44, F-51) ---------------------
+
+class ReservingHotkeys(QtCore.QObject):
+    """Stub that keeps its reservations in `active` and refuses the combinations in `taken`."""
+    triggered = QtCore.Signal(str)
+    taken, active = set(), {}
+
+    def __init__(self, hotkeys):
+        super().__init__()
+        assert not set(hotkeys) & set(ReservingHotkeys.active)  # the previous ones were released first
+        self.errors = [f"{t} ({m}) is already used by another program" for m, t in hotkeys.items() if t in self.taken]
+        self.mine = {m: t for m, t in hotkeys.items() if t not in self.taken}
+        ReservingHotkeys.active.update(self.mine)
+
+    def close(self):
+        for m in self.mine:
+            del ReservingHotkeys.active[m]
+
+
+NEW_KEYS = {"region": "Ctrl+Shift+1", "window": "Ctrl+Shift+2", "fullscreen": "Ctrl+Shift+3", "steps": "Ctrl+Shift+4"}
+
+
+@pytest.fixture
+def settings_app(qapp, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))  # never the real autostart folder
+    ReservingHotkeys.taken, ReservingHotkeys.active = set(), {}
+    monkeypatch.setattr(app_module.hotkeys, "Hotkeys", ReservingHotkeys)
+    path = tmp_path / "settings.json"
+    path.write_text('{"editor": {"always_on_top": true}, "future": [1, "ä"], "hotkeys": {"later": "F9"}}',
+                    encoding="utf-8")
+    settings = default_settings()
+    settings["capture_dir"] = str(tmp_path / "out")
+    return app_module.App(settings, path)
+
+
+def apply(a, tmp_path, keys=None):
+    return a.apply_settings(str(tmp_path / "new"), keys or NEW_KEYS, {"ring": False, "number": True}, False)
+
+
+def test_tray_has_settings_and_own_icon(settings_app):
+    labels = [act.text() for act in settings_app.menu.actions()]
+    assert "Settings..." in labels and labels.index("Settings...") < labels.index("Quit")
+    icon = settings_app.tray.icon()
+    assert not icon.isNull() and icon.cacheKey() == QtWidgets.QApplication.windowIcon().cacheKey()
+    img = app_module.app_icon().pixmap(64, 64).toImage()
+    assert img.pixelColor(32, 32) == app_module.RED and img.pixelColor(0, 0).alpha() == 0
+
+
+def test_changed_shortcuts_work_at_once_and_are_stored(settings_app, tmp_path):
+    a = settings_app
+    assert apply(a, tmp_path) == []
+    assert ReservingHotkeys.active == NEW_KEYS and a.settings["hotkeys"] == NEW_KEYS
+    assert [act.text() for act in a.menu.actions()][:4] == [
+        "Region\tCtrl+Shift+1", "Window\tCtrl+Shift+2", "Fullscreen\tCtrl+Shift+3", "Steps\tCtrl+Shift+4"]
+    a.hotkeys.triggered.emit("region")  # the new object is connected
+    assert a.selector is not None
+    QtTest.QTest.keyClick(a.selector, Qt.Key.Key_Escape)
+    data = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
+    assert data["editor"] == {"always_on_top": True} and data["future"] == [1, "ä"]  # unknown keys survive
+    assert data["hotkeys"] == {"later": "F9", **NEW_KEYS}
+    assert data["capture_dir"] == str(tmp_path / "new") and data["steps"] == {"ring": False, "number": True}
+
+
+def test_taken_shortcut_restores_the_previous_ones(settings_app, tmp_path):
+    a = settings_app
+    old = dict(a.settings["hotkeys"])
+    ReservingHotkeys.taken = {"Ctrl+Shift+3"}
+    errors = apply(a, tmp_path)
+    assert "Ctrl+Shift+3 (fullscreen) is already used by another program" in errors
+    assert "previous shortcuts stay in use: Region Ctrl+Alt+R" in errors[-1]
+    assert ReservingHotkeys.active == old and a.settings["hotkeys"] == old
+    assert a.actions["fullscreen"].text() == "Fullscreen\tCtrl+Alt+F"
+    data = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
+    assert data["hotkeys"] == {"later": "F9", **old}
+    assert a.out == tmp_path / "new"  # the other settings still apply
+
+
+def test_invalid_values_change_nothing(settings_app, tmp_path):
+    a = settings_app
+    before = (tmp_path / "settings.json").read_text(encoding="utf-8")
+    errors = a.apply_settings("relative/dir", {**NEW_KEYS, "region": "Ctrl+Bogus+R", "steps": "ctrl+shift+2"},
+                              {"ring": True, "number": True}, False)
+    assert len(errors) == 3
+    assert "must be an absolute path" in errors[0] and "Region: 'Ctrl+Bogus+R' is not a valid" in errors[1]
+    assert "Window and Steps have the same shortcut" in errors[2]
+    assert ReservingHotkeys.active == default_settings()["hotkeys"]
+    assert (tmp_path / "settings.json").read_text(encoding="utf-8") == before
+
+
+def test_steps_mark_and_folder_apply_at_once(settings_app, tmp_path, fake_pynput):
+    a = settings_app
+    running = start_steps(a)
+    assert apply(a, tmp_path, keys=dict(a.settings["hotkeys"])) == []
+    assert running.mark == {"ring": True, "number": True}  # a running recording keeps its mark
+    assert a.settings["steps"] == {"ring": False, "number": True}
+    assert a.out == a.editor.out == tmp_path / "new" and (tmp_path / "new").is_dir()
+    a.capture("steps")
+
+
+def test_broken_settings_file_is_not_overwritten(settings_app, tmp_path, caplog):
+    (tmp_path / "settings.json").write_text("{broken", encoding="utf-8")
+    errors = apply(settings_app, tmp_path)
+    assert len(errors) == 1 and "could not be saved" in errors[0] and "not valid JSON" in errors[0]
+    assert (tmp_path / "settings.json").read_text(encoding="utf-8") == "{broken"
+    assert "could not save the settings" in caplog.text
+    assert settings_app.settings["hotkeys"] == NEW_KEYS  # applied until quit
+
+
+def test_dialog_saves_and_stays_open_on_errors(settings_app, tmp_path):
+    a = settings_app
+    a.open_settings()
+    d = a.dialog
+    assert d.isVisible() and d.keys["region"].text() == "Ctrl+Alt+R" and d.ring.isChecked()
+    assert not d.autostart.isEnabled() and "runs from source" in d.autostart_state.text()  # tests are not frozen
+    d.keys["window"].setText("Ctrl+Nope")
+    d.accept()
+    assert d.isVisible() and "not a valid shortcut" in d.box.text()
+    d.keys["window"].setText("Ctrl+Alt+Q")
+    d.number.setChecked(False)
+    d.folder.setText(str(tmp_path / "pics"))
+    d.accept()
+    assert not d.isVisible()
+    assert a.settings["hotkeys"]["window"] == "Ctrl+Alt+Q" and a.settings["steps"]["number"] is False
+    assert a.out == tmp_path / "pics"
+
+
+def test_autostart_entry_follows_the_checkbox(settings_app, tmp_path, monkeypatch):
+    a = settings_app
+    exe = str(tmp_path / "portable dir" / "screenshot")
+    monkeypatch.setattr(app_module.autostart, "program", lambda: exe)
+    entry = tmp_path / "config" / "autostart" / "screenshot.desktop"
+    keys = dict(a.settings["hotkeys"])
+    assert a.apply_settings(str(tmp_path), keys, {"ring": True, "number": True}, True) == []
+    assert f'Exec="{exe}"' in entry.read_text(encoding="utf-8")
+    a.open_settings()
+    assert a.dialog.autostart.isChecked() and "starts this program" in a.dialog.autostart_state.text()
+    a.dialog.close()
+    entry.write_text(entry.read_text(encoding="utf-8").replace("portable dir", "old dir"), encoding="utf-8")
+    a.open_settings()  # the folder was moved: the dialog says so
+    assert a.dialog.autostart.isChecked() and "not this program" in a.dialog.autostart_state.text()
+    a.dialog.accept()  # saving points it here again
+    assert f'Exec="{exe}"' in entry.read_text(encoding="utf-8")
+    assert a.apply_settings(str(tmp_path), keys, {"ring": True, "number": True}, False) == []
+    assert not entry.exists()
+
+
+def test_autostart_refuses_a_translocated_mac_app(settings_app, tmp_path, monkeypatch):
+    monkeypatch.setattr(app_module.autostart, "program",
+                        lambda: "/private/var/folders/x/AppTranslocation/1/d/screenshot.app/Contents/MacOS/screenshot")
+    errors = settings_app.set_autostart(True)
+    assert "temporary copy" in errors[0] and not (tmp_path / "config" / "autostart").exists()

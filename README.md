@@ -1,10 +1,9 @@
 # screenshot
 
 Snagit-like capture tool for Linux (X11), macOS and Windows.
-**Status: milestone M4 (version 0.4.0):** tray icon, reserved global hotkeys, region, window
-and fullscreen capture, step recording (Steps), automatic saving, the editor, settings file
-and log, built for all three platforms by GitHub Actions. The settings dialog follows in a
-later milestone.
+**Version 1.0.0:** tray icon, reserved global hotkeys, region, window and fullscreen
+capture, step recording (Steps), automatic saving, the editor, a settings dialog, optional
+autostart and a log file, built for all three platforms by GitHub Actions.
 
 ## Download and start
 
@@ -61,9 +60,11 @@ Requires [uv](https://docs.astral.sh/uv/) (installs Python 3.13 and the dependen
 uv run python -m screenshot
 ```
 
-A tray icon appears; its menu offers Region, Window, Fullscreen, Steps (Stop steps while
-recording), the version number and Quit. The program keeps running in the background until
-you choose Quit (or press `Ctrl+C` in the terminal).
+A tray icon appears (a blue square with white corners and a red dot); its menu offers
+Region, Window, Fullscreen, Steps (Stop steps while recording), each with its current
+hotkey, then Settings..., the version number and Quit. The program keeps running in the
+background until you choose Quit (or press `Ctrl+C` in the terminal). Autostart is not
+offered when running from source, see [Autostart](#autostart).
 
 ## Hotkeys
 
@@ -84,8 +85,8 @@ Steps hotkey still stops the recording.
 The hotkeys are reserved with the system: X11 `XGrabKey`, Windows `RegisterHotKey`,
 macOS `RegisterEventHotKey` (needs no Accessibility permission). If another program already
 holds a combination, a warning dialog names it, the log records it, and the program keeps
-running with the remaining hotkeys and the tray menu. Change the combination in the
-settings file and restart.
+running with the remaining hotkeys and the tray menu. Change the combination in
+tray > Settings (see [Settings dialog](#settings-dialog)); no restart is needed.
 
 On Linux the capture starts when the hotkey's main key is released; on Windows and macOS
 when it is pressed.
@@ -199,6 +200,66 @@ While a capture runs (selection overlay or the capture itself) and during a whol
 recording, the editor is hidden so it is not part of the image; it comes back afterwards,
 also when you cancel the capture.
 
+## Settings dialog
+
+Tray > **Settings...** opens it. **Save** applies everything at once, without a restart:
+
+| Field | Meaning |
+|---|---|
+| Capture folder | Where captures and Steps folders go; **Browse...** picks a folder. Must be an absolute path (`~` is allowed); it is created if missing. The editor strip switches to the new folder. |
+| Region / Window / Fullscreen / Steps shortcut | Typed as text, e.g. `Ctrl+Alt+R` (format see [Settings and log](#settings-and-log)). |
+| Steps click mark | Ring around the click and step number, independently. A recording already running keeps its mark. |
+| Autostart | Start screenshot when you log in, see [Autostart](#autostart). |
+
+Shortcuts: on Save the old reservations are released and the new ones reserved. If one of
+the new combinations is invalid, used twice, or taken by another program, a message says
+which, **all previous shortcuts are reserved again** and stay in use, and the dialog stays
+open for a correction. The tray menu always shows the shortcuts in use. The shortcut fields
+are text fields on purpose: pressing a combination that screenshot has reserved would
+trigger a capture instead of reaching the field.
+
+Invalid values (relative folder, unknown key, the same shortcut twice) change nothing. The
+dialog writes only `capture_dir`, `hotkeys` and `steps` into `settings.json` and keeps every
+other entry (the editor's, and keys of newer versions). If `settings.json` cannot be read
+(broken by hand), it is **not** overwritten: the changes apply until Quit and a message
+says the file has to be fixed or deleted. Errors are logged with the full message.
+
+## Autostart
+
+Off by default. Ticking **Start screenshot when I log in** in the settings dialog creates a
+per-user entry, without admin rights, that starts the program you are running right now:
+
+| Platform | Entry |
+|---|---|
+| Linux | `~/.config/autostart/screenshot.desktop` (`$XDG_CONFIG_HOME/autostart/` if set) |
+| Windows | registry value `screenshot` under `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run` |
+| macOS | LaunchAgent `~/Library/LaunchAgents/one.mqc.screenshot.plist` |
+
+Unticking and Save removes the entry. The dialog shows the real state of the entry, not a
+remembered setting: off, on (it starts this program), or "an entry exists, but it starts
+... not this program".
+
+**Moving the portable folder** (or unpacking a new version somewhere else) breaks the entry:
+it still points at the old path, so nothing starts at login (or an old copy does). Open
+Settings from the program at its new place: the dialog reports the mismatch, and Save points
+the entry here. Deleting the folder leaves the entry behind; remove it in the dialog first,
+or delete the file / registry value listed above.
+
+Platform notes:
+
+- **macOS:** move `screenshot.app` with the Finder (e.g. to Applications) before ticking
+  autostart. An app started straight from the unpacked download runs from a temporary copy
+  (App Translocation); the dialog then refuses autostart with a message. macOS 13 and later
+  shows a "Background Items Added" notice; the item can be switched off in System Settings >
+  General > Login Items, which the dialog does not see.
+- **Windows:** Task Manager > Startup apps can disable the entry; the dialog does not see
+  that either and still shows "on".
+- **Linux:** the desktop's own startup settings (e.g. Cinnamon "Startup Applications") show
+  the entry as "screenshot" and can disable it there.
+- **From source** (`uv run python -m screenshot`) the checkbox is disabled: an entry would
+  depend on the project folder and its `.venv`. Use the built program, or create an entry by
+  hand that runs `uv run --directory /path/to/screenshot python -m screenshot`.
+
 ## Settings and log
 
 Both live in one folder in the user profile, outside the program folder, so they survive
@@ -252,16 +313,20 @@ an update:
   German keyboard `Y` is the key labelled Z).
 
 A missing or unreadable file, or an invalid value, falls back to the defaults and is
-logged; a broken file is left untouched so you can fix it. Changes take effect after a
-restart. A settings dialog follows in M5.
+logged; a broken file is left untouched so you can fix it. Changes made in the
+[settings dialog](#settings-dialog) take effect at once; changes made by editing the file
+take effect after a restart. The file is written via a temporary file, so an interrupted
+write does not leave a half-written file.
 
 `screenshot.log` (UTF-8; from source also printed to the terminal): start with version,
 Qt and platform details, every screen with geometry and scale factor, every grab with the
 pixmap size, scale factor and a hint whether the image is blank, every capture with file
 name, the number of windows found for window capture, Steps start (region, folder) and
 stop (image count), every step with click position and how many milliseconds after the
-press the image was taken, every editor save with file name, all errors with the full traceback, including unhandled errors
-and Qt warnings.
+press the image was taken, every editor save with file name, every change of hotkeys,
+settings and the autostart entry, all errors with the full traceback, including unhandled
+errors and Qt warnings. The log is never rotated or trimmed; delete it while screenshot is
+not running if it gets large.
 When reporting a problem, send this file.
 
 ## Build and release
@@ -274,8 +339,8 @@ built program, then the zip.
   otherwise the build fails.
 
   ```bash
-  git tag v0.4.0
-  git push origin v0.4.0
+  git tag v1.0.0
+  git push origin v1.0.0
   ```
 
   The zips appear under Releases.
@@ -312,7 +377,10 @@ The Linux build pulls in `evdev` (a dependency of `pynput`, unused by screenshot
 - Editor: blur uses fixed 16 px blocks; very large text (above about 40 px) may stay
   guessable. Blur pixelates the captured image only; an annotation under a blur area is
   hidden by it, not pixelated.
-- The tray icon is a generic system icon.
+- Settings: changing the shortcuts releases the old ones for a moment before the new ones
+  are reserved; if one new combination fails, all shortcuts go back to the previous ones
+  (not just the failing one). Autostart: see the platform notes under [Autostart](#autostart).
+- The log file grows without limit (no rotation).
 
 ## Tests
 
@@ -328,8 +396,11 @@ simulated mouse and keyboard input, window hit-testing and the X11 window list a
 fake display, native-to-logical coordinate mapping, the Steps folder, numbering, click
 mark and recording flow with a faked click listener, and the editor (all tools driven with
 simulated mouse and keys, undo/redo, blur, crop, saving rules, Steps paging, strip, settings
-memory). Real captures, the tray icon, real
-hotkeys, the real window lists and real click listening are checked by hand.
+memory), the settings dialog (validation, changing shortcuts with fallback when one is taken,
+keeping unknown settings keys, broken files), releasing hotkeys on all three platforms, and
+the autostart entries of all three platforms (written into a temporary folder or a fake
+registry). Real captures, the tray icon, real hotkeys, the real window lists, real click
+listening and a real login with autostart are checked by hand.
 
 ## Prototype
 

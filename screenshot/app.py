@@ -9,10 +9,10 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from . import VERSION, windowlist
+from . import VERSION, autostart, windowlist
 from .editor import Editor
 from .core import (config_dir, crop, draw_mark, load_settings, log, logical_rect, make_steps_dir, save_png,
-                   save_step, setup_logging, window_at)
+                   save_step, setup_logging, update_settings, window_at)
 
 if sys.platform == "win32":
     from . import hotkeys_win as hotkeys
@@ -30,6 +30,51 @@ RED = QtGui.QColor(230, 30, 30)
 MENU_DELAY_MS = 400  # let the tray menu disappear before the screen is grabbed
 BORDER = 3  # width of the Steps frame around the region
 HIDE_DELAY_MS = 200  # let a hidden editor disappear from the screen before the grab (F-06)
+LABELS = {"region": "Region", "window": "Window", "fullscreen": "Fullscreen", "steps": "Steps"}
+HOTKEY_HELP = ("Modifiers joined with +, then one key, e.g. Ctrl+Alt+R.\nModifiers: Ctrl, Alt, Shift, Super"
+               " (macOS also Cmd, Option).\nKeys: a letter or digit, F1 to F12, Space.")
+
+
+def app_icon():
+    """Own tray and window icon (F-43), drawn here so there is no file to bundle:
+    white capture corners and a red dot on a blue square."""
+    pixmap = QtGui.QPixmap(64, 64)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    p = QtGui.QPainter(pixmap)
+    p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QtGui.QColor("#0078d4"))
+    p.drawRoundedRect(2, 2, 60, 60, 12, 12)
+    pen = QtGui.QPen(Qt.GlobalColor.white, 6)
+    pen.setCapStyle(Qt.PenCapStyle.SquareCap)
+    p.setPen(pen)
+    for x, y, dx, dy in ((14, 14, 1, 1), (50, 14, -1, 1), (14, 50, 1, -1), (50, 50, -1, -1)):
+        p.drawPolyline(QtGui.QPolygonF([QtCore.QPointF(x, y + 11 * dy), QtCore.QPointF(x, y),
+                                        QtCore.QPointF(x + 11 * dx, y)]))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(RED)
+    p.drawEllipse(QtCore.QPointF(32, 32), 7, 7)
+    p.end()
+    return QtGui.QIcon(pixmap)
+
+
+def check_settings(capture_dir, keys):
+    """Error messages for values of the settings dialog that can never work (F-51)."""
+    errors = []
+    if not capture_dir or not Path(capture_dir).expanduser().is_absolute():
+        errors.append(f"The capture folder '{capture_dir}' must be an absolute path (~ is allowed).")
+    parsed = {}
+    for mode, text in keys.items():
+        try:
+            parsed[mode] = hotkeys.parse(text)
+        except ValueError as e:
+            errors.append(f"{LABELS[mode]}: '{text}' is not a valid shortcut ({e}).")
+    modes = list(parsed)
+    for i, mode in enumerate(modes):
+        for other in modes[i + 1:]:
+            if parsed[mode] == parsed[other]:
+                errors.append(f"{LABELS[mode]} and {LABELS[other]} have the same shortcut '{keys[mode]}'.")
+    return errors
 
 
 def native_scales():
@@ -314,20 +359,19 @@ class App(QtCore.QObject):
         self.restore_editor = False  # the editor was hidden for a capture (F-06)
         QtWidgets.QApplication.instance().aboutToQuit.connect(self.editor.leave)  # Quit saves like closing
 
-        keys = settings["hotkeys"]
+        self.dialog = None    # open SettingsDialog
         menu = QtWidgets.QMenu()
-        actions = {}
-        for mode, label in (("region", "Region"), ("window", "Window"), ("fullscreen", "Fullscreen"),
-                            ("steps", "Steps")):
-            actions[mode] = menu.addAction(
-                f"{label}\t{keys[mode]}",
-                lambda m=mode: QtCore.QTimer.singleShot(MENU_DELAY_MS, lambda: self.capture(m)))
-        self.steps_action = actions["steps"]
+        self.actions = {mode: menu.addAction(
+            "", lambda m=mode: QtCore.QTimer.singleShot(MENU_DELAY_MS, lambda: self.capture(m))) for mode in LABELS}
+        self.steps_action = self.actions["steps"]
         menu.addSeparator()
+        menu.addAction("Settings...", self.open_settings)
         menu.addAction(f"Version {VERSION}").setEnabled(False)
         menu.addAction("Quit", QtWidgets.QApplication.quit)
         self.menu = menu
-        icon = QtWidgets.QApplication.style().standardIcon(QtWidgets.QStyle.StandardPixmap.SP_DesktopIcon)
+        self.update_menu()
+        icon = app_icon()
+        QtWidgets.QApplication.setWindowIcon(icon)  # editor and dialogs
         self.tray = QtWidgets.QSystemTrayIcon(icon)
         self.tray.setContextMenu(menu)
         self.tray.setToolTip(f"screenshot {VERSION}")
@@ -336,20 +380,123 @@ class App(QtCore.QObject):
         self.tray.show()
         log.info("capture folder %s", self.out)
 
+        self.hotkeys = None
+        errors = self.reserve(settings["hotkeys"])
+        if self.hotkeys is None:
+            self.warn(errors[0])
+        elif errors:
+            self.warn("These shortcuts could not be registered:\n\n" + "\n".join(errors)
+                      + "\n\nChange them in the tray menu > Settings."
+                      " The tray menu still offers every capture mode.")
+
+    def reserve(self, keys):
+        """Reserve `keys` with the system (F-42) and connect them; returns user-readable errors."""
         try:
-            self.hotkeys = hotkeys.Hotkeys(keys)
+            hk = hotkeys.Hotkeys(keys)
         except Exception:
             log.exception("global hotkeys unavailable")
-            self.warn("Global shortcuts are not available, use the tray menu.\n"
-                      f"Details: {settings_path.parent / 'screenshot.log'}")
-            return
-        self.hotkeys.triggered.connect(self.capture)
-        if self.hotkeys.errors:
-            for msg in self.hotkeys.errors:
-                log.warning("hotkey not registered: %s", msg)
-            self.warn("These shortcuts could not be registered:\n\n" + "\n".join(self.hotkeys.errors)
-                      + f"\n\nChange them in {settings_path} and restart screenshot."
-                      " The tray menu still offers every capture mode.")
+            return ["Global shortcuts are not available, use the tray menu.\n"
+                    f"Details: {self.settings_path.parent / 'screenshot.log'}"]
+        hk.triggered.connect(self.capture)
+        self.hotkeys = hk
+        for msg in hk.errors:
+            log.warning("hotkey not registered: %s", msg)
+        return list(hk.errors)
+
+    def release(self):
+        if self.hotkeys is not None:
+            try:
+                self.hotkeys.close()
+            except Exception:
+                log.exception("could not release the global hotkeys")
+            self.hotkeys = None
+
+    def set_hotkeys(self, keys):
+        """F-41: release the reserved shortcuts and reserve `keys` instead. If one of them fails,
+        the previous ones are reserved again, so no mode silently loses its working shortcut.
+        Returns user-readable errors; empty if `keys` are in use now."""
+        old = self.settings["hotkeys"]
+        self.release()
+        errors = self.reserve(keys)
+        if errors:
+            self.release()
+            again = self.reserve(old)
+            log.warning("hotkeys %s refused, back to %s", keys, old)
+            errors.append("The previous shortcuts stay in use: "
+                          + ", ".join(f"{LABELS[m]} {old[m]}" for m in LABELS) + "."
+                          + ("\n\nThese could not be reserved again either:\n" + "\n".join(again) if again else ""))
+        else:
+            self.settings["hotkeys"] = dict(keys)
+            log.info("hotkeys changed to %s", keys)
+        self.update_menu()
+        return errors
+
+    def update_menu(self):
+        """Tray menu labels with the current shortcuts (F-41)."""
+        keys = self.settings["hotkeys"]
+        for mode, label in LABELS.items():
+            self.actions[mode].setText(f"{label}\t{keys[mode]}")
+        if self.steps is not None:
+            self.steps_action.setText(f"Stop steps\t{keys['steps']}")
+
+    def open_settings(self):
+        if self.dialog is None or not self.dialog.isVisible():
+            self.dialog = SettingsDialog(self)
+            log.info("settings dialog opened")
+        self.dialog.show()
+        self.dialog.raise_()
+        self.dialog.activateWindow()
+
+    def apply_settings(self, capture_dir, keys, steps, autostart_on):
+        """Settings dialog (F-51): check the values, apply them at once (F-41) and store them,
+        keeping every other key of the settings file. Returns user-readable errors; empty if
+        everything went through. Invalid values change nothing."""
+        errors = check_settings(capture_dir, keys)
+        if errors:
+            return errors
+        out = Path(capture_dir).expanduser()
+        try:
+            out.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            log.exception("could not create the capture folder %s", out)
+            return [f"The capture folder {out} cannot be created: {e}"]
+        if keys != self.settings["hotkeys"] or self.hotkeys is None or self.hotkeys.errors:
+            errors = self.set_hotkeys(keys)
+        self.out = self.editor.out = out
+        self.settings["capture_dir"] = capture_dir
+        self.settings["steps"] = dict(steps)  # a new dict: a running recording keeps its mark
+        if self.editor.isVisible():
+            self.editor.refresh_strip()  # F-26 lists the new folder
+        errors += self.set_autostart(autostart_on)
+        changes = {k: self.settings[k] for k in ("capture_dir", "hotkeys", "steps")}
+        try:
+            update_settings(self.settings_path, changes)
+            log.info("settings saved: %s", changes)
+        except (OSError, ValueError) as e:
+            log.exception("could not save the settings in %s", self.settings_path)
+            errors.append(f"The settings apply until screenshot quits, but could not be saved: {e}")
+        return errors
+
+    def set_autostart(self, on):
+        """F-44: make the autostart entry point at this program, or remove it. Returns errors."""
+        exe = autostart.program()
+        if exe is None:
+            return []  # from source: not offered, the dialog says so
+        try:
+            current = autostart.read()
+            if on and current != autostart.target(exe):
+                if why := autostart.problem(exe):
+                    log.error("autostart not set up for %s: %s", exe, why)
+                    return [f"Autostart was not set up: {why}"]
+                autostart.write(exe)
+                log.info("autostart entry written for %s (it started %s before)", exe, current)
+            elif not on and current is not None:
+                autostart.remove()
+                log.info("autostart entry removed (it started %s)", current)
+        except (OSError, ValueError) as e:
+            log.exception("could not change the autostart entry")
+            return [f"Autostart could not be changed: {e}"]
+        return []
 
     def warn(self, text):
         self.box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "screenshot", text)
@@ -417,7 +564,7 @@ class App(QtCore.QObject):
             self.editor_back()
             return
         self.steps.problem.connect(self.warn)
-        self.steps_action.setText(f"Stop steps\t{self.settings['hotkeys']['steps']}")
+        self.update_menu()
 
     def editor_back(self):
         """A capture that was cancelled or failed brings back the editor it hid (F-06)."""
@@ -427,7 +574,7 @@ class App(QtCore.QObject):
 
     def stop_steps(self):
         steps, self.steps = self.steps, None
-        self.steps_action.setText(f"Steps\t{self.settings['hotkeys']['steps']}")
+        self.update_menu()
         shot, _path = steps.stop()
         self.tray.showMessage("screenshot", f"{steps.n} step images in {steps.folder}")
         self.restore_editor = False
@@ -462,6 +609,94 @@ class App(QtCore.QObject):
             self.tray.showMessage("screenshot", "Could not put the capture into the clipboard. Details in the log.",
                                   QtWidgets.QSystemTrayIcon.MessageIcon.Warning)
         self.open_editor(self.editor.open_capture, path, pixmap)
+
+
+class SettingsDialog(QtWidgets.QDialog):
+    """Settings (F-51): capture folder, shortcuts, Steps click mark, autostart. Save applies
+    everything at once (F-41); after an error the dialog stays open and shows it."""
+
+    def __init__(self, app):
+        super().__init__()
+        self.app, self.box = app, None
+        self.setWindowTitle("screenshot settings")
+        s = app.settings
+        form = QtWidgets.QFormLayout(self)
+        self.folder = QtWidgets.QLineEdit(s["capture_dir"])
+        browse = QtWidgets.QPushButton("Browse...")
+        browse.clicked.connect(self.browse)
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(self.folder)
+        row.addWidget(browse)
+        form.addRow("Capture folder", row)
+        # shortcut: plain text fields, no QKeySequenceEdit: our own reserved shortcuts would never
+        # reach it, and on macOS Qt names Cmd "Ctrl"; switch if users ask for "press the keys"
+        self.keys = {}
+        for mode, label in LABELS.items():
+            self.keys[mode] = QtWidgets.QLineEdit(s["hotkeys"][mode])
+            self.keys[mode].setToolTip(HOTKEY_HELP)
+            form.addRow(f"{label} shortcut", self.keys[mode])
+        self.ring = QtWidgets.QCheckBox("Ring around the click")
+        self.ring.setChecked(s["steps"]["ring"])
+        self.number = QtWidgets.QCheckBox("Step number")
+        self.number.setChecked(s["steps"]["number"])
+        form.addRow("Steps click mark", self.ring)
+        form.addRow("", self.number)
+        self.autostart = QtWidgets.QCheckBox("Start screenshot when I log in")
+        self.autostart_state = QtWidgets.QLabel()
+        self.autostart_state.setWordWrap(True)
+        self.autostart_state.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        form.addRow("Autostart", self.autostart)
+        form.addRow("", self.autostart_state)
+        buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Save
+                                             | QtWidgets.QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        form.addRow(buttons)
+        self.setMinimumWidth(520)
+        self.show_autostart()
+
+    def show_autostart(self):
+        """The real state of the entry (F-44), not a remembered setting."""
+        exe = autostart.program()
+        where = f"HKCU\\{autostart.RUN_KEY}" if sys.platform == "win32" else str(autostart.entry_file())
+        try:
+            current = autostart.read()
+        except (OSError, ValueError) as e:
+            log.exception("could not read the autostart entry")
+            current, text = None, f"The autostart entry cannot be read: {e}"
+        else:
+            if current is None:
+                text = "Off: there is no autostart entry."
+            elif exe is not None and current == autostart.target(exe):
+                text = "On: the entry starts this program."
+            else:
+                text = (f"An entry exists, but it starts {current}, not this program (folder moved,"
+                        " or another copy). Save points it here; untick it to remove it.")
+        if exe is None:
+            text += ("\nAutostart is only offered by the portable program; this one runs from source"
+                     f" ({sys.executable} -m screenshot).")
+        self.autostart.setEnabled(exe is not None)
+        self.autostart.setChecked(current is not None)
+        self.autostart_state.setText(f"{text}\nEntry: {where}")
+
+    def browse(self):
+        folder = QtWidgets.QFileDialog.getExistingDirectory(self, "Capture folder",
+                                                            str(Path(self.folder.text()).expanduser()))
+        if folder:
+            self.folder.setText(folder)
+
+    def accept(self):
+        errors = self.app.apply_settings(
+            self.folder.text().strip(), {mode: edit.text().strip() for mode, edit in self.keys.items()},
+            {"ring": self.ring.isChecked(), "number": self.number.isChecked()}, self.autostart.isChecked())
+        self.show_autostart()
+        if errors:
+            log.warning("settings dialog: %s", " | ".join(errors))
+            self.box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "screenshot", "\n\n".join(errors),
+                                             parent=self)
+            self.box.show()  # non-modal; the dialog stays open for a correction
+            return
+        super().accept()
 
 
 def mac_screen_capture_allowed():

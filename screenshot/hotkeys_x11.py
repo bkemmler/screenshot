@@ -75,6 +75,16 @@ class Hotkeys(QtCore.QObject):
         self._notifier.activated.connect(self._read)
         self._read()  # sync() may already have pulled events off the socket
 
+    def close(self):
+        """Release every grab and the X connection, e.g. before reserving changed shortcuts (F-41)."""
+        self._notifier.setEnabled(False)
+        root = self._d.screen().root
+        for keycode, mask in self._modes:
+            for lock in LOCK_VARIANTS:
+                root.ungrab_key(keycode, mask | lock)
+        self._modes = {}
+        self._d.close()  # flushes the ungrabs
+
     def _read(self):
         while self._d.pending_events():
             e = self._d.next_event()

@@ -2,6 +2,7 @@
 import copy
 import json
 import logging
+import os
 import sys
 import threading
 from datetime import datetime
@@ -65,19 +66,36 @@ def default_settings():
 
 
 def save_settings(path, settings):
+    """Write via a temporary file, so a failed write never leaves a half-written settings file."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def update_settings(path, changes):
+    """Write the top-level sections in `changes` into the settings file and keep everything
+    else as it is, including keys this version does not know. A file that cannot be read is
+    left untouched for the user to fix: raises OSError or ValueError with a readable reason."""
+    data = {}
+    if path.exists():
+        text = path.read_text(encoding="utf-8")
+        try:
+            data = json.loads(text)
+        except ValueError as e:
+            raise ValueError(f"{path} is not valid JSON ({e}); fix or delete it") from e
+        if not isinstance(data, dict):
+            raise ValueError(f"{path} does not contain a JSON object; fix or delete it")
+    for key, value in changes.items():  # merge sections, so unknown entries inside them survive too
+        data[key] = {**data[key], **value} if isinstance(value, dict) and isinstance(data.get(key), dict) else value
+    save_settings(path, data)
 
 
 def store_editor_settings(path, editor):
     """Write the `editor` section into the settings file and keep everything else as it is.
     A file that cannot be read stays untouched: load_settings leaves it for the user to fix."""
     try:
-        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-        if not isinstance(data, dict):
-            raise ValueError("the file does not contain a JSON object")
-        data["editor"] = editor
-        save_settings(path, data)
+        update_settings(path, {"editor": editor})
     except (OSError, ValueError):
         log.exception("could not store the editor settings in %s", path)
 

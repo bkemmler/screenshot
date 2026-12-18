@@ -51,6 +51,7 @@ class EventTypeSpec(Structure):
 
 
 HANDLER = ctypes.CFUNCTYPE(c_int32, c_void_p, c_void_p, c_void_p)  # OSStatus (callRef, event, userData)
+_LEAKED = []  # handlers Carbon refused to remove
 
 
 def parse(text):
@@ -68,6 +69,8 @@ def _load_carbon():
     c.RegisterEventHotKey.argtypes = [c_uint32, c_uint32, EventHotKeyID, c_void_p, c_uint32, POINTER(c_void_p)]
     c.GetEventParameter.restype = c_int32
     c.GetEventParameter.argtypes = [c_void_p, c_uint32, c_uint32, c_void_p, c_ulong, c_void_p, c_void_p]
+    c.UnregisterEventHotKey.restype = c.RemoveEventHandler.restype = c_int32
+    c.UnregisterEventHotKey.argtypes = c.RemoveEventHandler.argtypes = [c_void_p]
     return c
 
 
@@ -86,7 +89,8 @@ class Hotkeys(QtCore.QObject):
         target = c.GetApplicationEventTarget()
         self._handler = HANDLER(self._on_event)  # keep a reference: Carbon calls it until exit
         spec = EventTypeSpec(K_EVENT_CLASS_KEYBOARD, K_EVENT_HOTKEY_PRESSED)
-        status = c.InstallEventHandler(target, self._handler, 1, byref(spec), None, None)
+        self._handler_ref = c_void_p()  # EventHandlerRef, for close()
+        status = c.InstallEventHandler(target, self._handler, 1, byref(spec), None, byref(self._handler_ref))
         if status:
             raise OSError(f"InstallEventHandler failed with OSStatus {status}")
         for hotkey_id, (mode, text) in enumerate(hotkeys.items(), 1):
@@ -109,6 +113,16 @@ class Hotkeys(QtCore.QObject):
                 self._refs.append(ref)
                 self._modes[hotkey_id] = mode
                 log.info("hotkey %s -> %s", text, mode)
+
+    def close(self):
+        """Release every registration and the event handler, e.g. before reserving changed shortcuts (F-41)."""
+        for ref in self._refs:
+            if status := self._carbon.UnregisterEventHotKey(ref):
+                log.error("UnregisterEventHotKey failed with OSStatus %s", status)
+        self._refs, self._modes = [], {}
+        if status := self._carbon.RemoveEventHandler(self._handler_ref):
+            log.error("RemoveEventHandler failed with OSStatus %s", status)
+            _LEAKED.append(self._handler)  # Carbon may still call it: never free it
 
     def _on_event(self, _call, event, _data):
         # exceptions in a ctypes callback bypass sys.excepthook, so log them here

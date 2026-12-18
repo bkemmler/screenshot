@@ -4,11 +4,13 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+import pytest
 from PySide6 import QtCore, QtGui
 
 from screenshot import VERSION
 from screenshot.core import (MARK, PALETTE, RING, crop, default_settings, draw_mark, load_settings, logical_rect,
-                             make_steps_dir, save_png, save_settings, save_step, store_editor_settings, window_at)
+                             make_steps_dir, save_png, save_settings, save_step, store_editor_settings,
+                             update_settings, window_at)
 
 NOW = datetime(2026, 12, 18, 13, 5, 9)
 QRect, QPoint = QtCore.QRect, QtCore.QPoint
@@ -240,6 +242,21 @@ def test_store_editor_settings_keeps_the_rest_and_broken_files(qapp, tmp_path, c
     path.write_text("{not json", encoding="utf-8")
     store_editor_settings(path, {"always_on_top": True})
     assert path.read_text(encoding="utf-8") == "{not json" and "could not store the editor settings" in caplog.text
+
+
+def test_update_settings_keeps_unknown_keys_and_refuses_broken_files(qapp, tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"editor": {"x": 1}, "hotkeys": {"region": "A", "video": "Ctrl+V"}, "new": "ü"}),
+                    encoding="utf-8")
+    update_settings(path, {"hotkeys": {"region": "Ctrl+1"}, "capture_dir": "/p"})
+    assert json.loads(path.read_text(encoding="utf-8")) == {
+        "editor": {"x": 1}, "hotkeys": {"region": "Ctrl+1", "video": "Ctrl+V"}, "new": "ü", "capture_dir": "/p"}
+    assert not (tmp_path / "settings.json.tmp").exists()
+    for broken in ("{nope", "[]"):
+        path.write_text(broken, encoding="utf-8")
+        with pytest.raises(ValueError, match="fix or delete it"):
+            update_settings(path, {"capture_dir": "/p"})
+        assert path.read_text(encoding="utf-8") == broken
 
 
 def test_settings_not_an_object(qapp, tmp_path):

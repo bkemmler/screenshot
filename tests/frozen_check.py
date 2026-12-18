@@ -47,4 +47,5 @@ def test_frozen_app_has_the_pynput_backend():
     from PyInstaller.archive.readers import pkg_archive_contents
     backend = {"win32": "win32", "darwin": "darwin"}.get(sys.platform, "xorg")
     names = set(pkg_archive_contents(str(EXE)))
-    assert {f"pynput.mouse._{backend}", f"pynput.keyboard._{backend}", "screenshot.windowlist"} <= names
+    assert {f"pynput.mouse._{backend}", f"pynput.keyboard._{backend}", "screenshot.windowlist",
+            "screenshot.autostart", "plistlib"} <= names  # autostart is used only from the settings dialog
