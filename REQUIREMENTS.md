@@ -1,6 +1,6 @@
 # Requirements specification `screenshot`
 
-As of 2026-12-18, document version 7 (M5 implemented; M3 and M4 accepted on Linux; version 4: F-05 refined after a second alignment: F-05, F-06, F-17,
+As of 2026-12-18, document version 8 (F-18, F-29, F-45 added to M5 after a third alignment; version 7: M5 implemented; M3 and M4 accepted on Linux; version 4: F-05 refined after a second alignment: F-05, F-06, F-17,
 F-25, F-27, F-28, F-32, F-36).
 Basis: the alignment of 2026-12-18 (questions Q1 to Q40), the alignment on F-05 of the same
 day (questions Q1 to Q17) and the [feasibility report](Machbarkeit.md) (German).
@@ -59,6 +59,7 @@ step recorder, and none combines scrolling capture, video and an editor on Linux
 | F-15 | Stopping produces a final image without a mark. | ✅ approved | M3 |
 | F-16 | Every recording lies in its own subfolder `YYYY-MM-DD_HH-MM-SS_steps/` with `001.png`, `002.png` … | ✅ approved | M3 |
 | F-17 | After stopping, the editor opens. The recording appears as one entry in which the user pages through the images and edits each one. A Steps recording puts nothing into the clipboard. | ✅ approved | M4 |
+| F-18 | **Steps control window:** during every recording a small window stays on top, showing the number of click images (without the final image) and the buttons "Pause", "Stop" and "Cancel". It sits outside the frame (below right, above if there is no room) and can be moved; if the region fills the screen it lies inside and is visible in the images. Clicks on it never produce an image, and it does not take the keyboard focus. **Pause:** no images, the button reads "Resume", the frame changes colour, numbering continues afterwards, the other capture modes stay blocked. **Stop:** same as the Steps shortcut and the tray entry (F-10, F-15). **Cancel:** discards the recording: its folder is deleted, no final image, no editor; if images exist, the program asks once before. No shortcuts or tray entries for Pause and Cancel, no switch to hide the window. | ⬜ open | M5, added 2026-12-18 |
 
 ### 3.3 Editor
 
@@ -73,6 +74,7 @@ step recorder, and none combines scrolling capture, video and an editor on Linux
 | F-26 | A strip shows the latest captures from the capture folder; a click opens the capture. | ✅ approved | M4 |
 | F-27 | "Always on top": a toggle in the editor toolbar keeps the editor window above all other windows. Off by default; the choice is remembered in the settings file. | ✅ approved | M4 |
 | F-28 | The editor window keeps its size and position when a new image arrives; the image is fitted into the window. Size and position are remembered until the program ends. | ✅ approved | M4 |
+| F-29 | In the strip (F-26) the arrow keys only move the mark while the strip has the focus; Enter or Return opens the marked capture (a Steps recording at its first image). The focus stays in the strip. A mouse click still opens at once. F-36 applies as for every change of image. | ⬜ open | M5, added 2026-12-18 |
 
 ### 3.4 Saving
 
@@ -83,7 +85,7 @@ step recorder, and none combines scrolling capture, video and an editor on Linux
 | F-32 | "Save" writes the edited version next to the original: `…_edited.png`. The original stays unchanged. There is one edited version per capture: editing the same capture again overwrites it; "Save as" keeps variants. | ✅ approved | M4 |
 | F-33 | "Save as" asks for location and format (PNG or JPG). | ✅ approved | M4 |
 | F-34 | There is no project format. Annotations cannot be changed individually after closing. | ✅ approved | M4 |
-| F-35 | Nothing is deleted automatically. | ✅ approved | M1 |
+| F-35 | Nothing is deleted automatically. Exception: "Cancel" in the Steps control window (F-18), triggered by the user. | ✅ approved | M1 |
 | F-36 | Unsaved annotations are saved silently as `…_edited.png` (F-32) on every change of image (a new capture, a click in the strip F-26) and when the editor window is closed; no question is asked. An image without annotations produces no `…_edited.png`. | ✅ approved | M4 |
 
 ### 3.5 Shortcuts and background operation
@@ -95,6 +97,7 @@ step recorder, and none combines scrolling capture, video and an editor on Linux
 | F-42 | The shortcuts are reserved with the system. If a combination is already taken, an error message appears. | ✅ approved | M1 |
 | F-43 | The program keeps running as a tray icon when the editor is closed. The menu there offers all capture modes, the settings, the version number and Quit. | 🔧 implemented | M5; tray with region, fullscreen, version and Quit approved in M1, window and steps in M3 |
 | F-44 | Autostart is an option, off by default. | 🔧 implemented | M5 |
+| F-45 | A left click on the tray icon starts the region capture; the right click opens the menu. Fixed to region, no setting. During a Steps recording the click is ignored like the other modes. Double and middle click have no function of their own. On macOS every click opens the menu, so it stays as it is there. | ⬜ open | M5, added 2026-12-18 |
 
 ### 3.6 Settings and operation
 
