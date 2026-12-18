@@ -20,6 +20,8 @@ CTRL_ALT = X.ControlMask | X.Mod1Mask
     ("Shift+Super+4", (X.ShiftMask | X.Mod4Mask, XK.string_to_keysym("4"))),
     ("Print", (0, XK.string_to_keysym("Print"))),
     ("Alt+f5", (X.Mod1Mask, XK.string_to_keysym("F5"))),
+    ("Ctrl+Alt+W", (CTRL_ALT, XK.string_to_keysym("w"))),  # window, M3
+    ("Ctrl+Alt+S", (CTRL_ALT, XK.string_to_keysym("s"))),  # steps, M3
 ])
 def test_parse(text, expected):
     assert parse(text) == expected

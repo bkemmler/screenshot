@@ -1,4 +1,8 @@
 """Capture flow on the offscreen platform, platform hotkeys replaced by a stub."""
+import sys
+import types
+
+import pytest
 from PySide6 import QtCore, QtGui, QtTest
 
 from screenshot import app as app_module
@@ -158,3 +162,172 @@ def test_grab_logs_what_a_blank_capture_needs(qapp, caplog):
     caplog.set_level("INFO", "screenshot")
     app_module.grab(FakeScreen(100, QtGui.QColor("blue")))
     assert "grabbed screen fake100 at 100,0 100x80 dpr 1.0: pixmap 100x80 dpr 1.0 null False, 1 colours" in caplog.text
+
+
+def test_tray_menu_offers_all_modes(qapp, tmp_path, monkeypatch):
+    a = make_app(tmp_path, monkeypatch)
+    labels = [act.text() for act in a.menu.actions() if act.text()]
+    assert labels[:4] == ["Region\tCtrl+Alt+R", "Window\tCtrl+Alt+W", "Fullscreen\tCtrl+Alt+F", "Steps\tCtrl+Alt+S"]
+
+
+# --- window mode (F-02) ---------------------------------------------------------------------
+
+def window_mode(tmp_path, monkeypatch, native):
+    two_screens(monkeypatch)
+    monkeypatch.setattr(app_module.windowlist, "list_windows", lambda: native)
+    monkeypatch.setattr(app_module, "native_scales",
+                        lambda: [(QtCore.QRect(0, 0, 100, 80), 1.0), (QtCore.QRect(100, 0, 100, 80), 1.0)])
+    a = make_app(tmp_path, monkeypatch)
+    a.capture("window")
+    return a
+
+
+def test_window_click_captures_the_topmost_window_cut_to_the_screen(qapp, tmp_path, monkeypatch):
+    # topmost first: a small window on the right screen over a wide one across both screens
+    a = window_mode(tmp_path, monkeypatch, [QtCore.QRect(120, 10, 30, 20), QtCore.QRect(50, 30, 100, 40)])
+    right = a.selector.overlays[1]
+    QtTest.QTest.mouseClick(right, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(25, 15))  # global 125,15
+    files = list((tmp_path / "out").glob("*_window.png"))
+    assert a.selector is None and len(files) == 1
+    assert QtGui.QImage(str(files[0])).size() == QtCore.QSize(30, 20)
+    a.capture("window")
+    QtTest.QTest.mouseClick(a.selector.overlays[0], Qt.MouseButton.LeftButton, pos=QtCore.QPoint(60, 50))
+    second = sorted((tmp_path / "out").glob("*_window*.png"))[-1]
+    img = QtGui.QImage(str(second))
+    assert img.size() == QtCore.QSize(50, 40)  # only the part on the left screen
+    assert img.pixelColor(10, 10) == QtGui.QColor("blue")
+
+
+def test_window_hover_highlights_window_and_empty_click_waits(qapp, tmp_path, monkeypatch):
+    a = window_mode(tmp_path, monkeypatch, [QtCore.QRect(120, 10, 30, 20)])
+    monkeypatch.setattr(app_module.QtGui.QCursor, "pos", staticmethod(lambda: QtCore.QPoint(125, 15)))
+    img = a.selector.overlays[1].grab().toImage()
+    assert img.pixelColor(21, 11) == app_module.RED  # frame drawn inside the window edge at 20,10
+    assert img.pixelColor(30, 20) == QtGui.QColor("green")  # window inside: undimmed
+    assert img.pixelColor(80, 60) != QtGui.QColor("green")  # outside: dimmed
+    QtTest.QTest.mouseClick(a.selector.overlays[0], Qt.MouseButton.LeftButton, pos=QtCore.QPoint(5, 5))
+    assert a.selector is not None and not (tmp_path / "out").exists()  # no window there
+    QtTest.QTest.keyClick(a.selector.overlays[0], Qt.Key.Key_Escape)
+    assert a.selector is None and not (tmp_path / "out").exists()
+
+
+def test_window_list_failure_is_logged(qapp, tmp_path, monkeypatch, caplog):
+    def broken():
+        raise OSError("no window manager")
+    a = make_app(tmp_path, monkeypatch)
+    monkeypatch.setattr(app_module.windowlist, "list_windows", broken)
+    a.capture("window")
+    assert a.selector is None and "could not list the windows" in caplog.text and "no window manager" in caplog.text
+
+
+# --- Steps (F-10 to F-16) --------------------------------------------------------------------
+
+class FakeListener:
+    """Stands in for pynput.mouse.Listener; tests call `on_click` like the listener thread."""
+    last = None
+
+    def __init__(self, on_click):
+        self.on_click, self.running = on_click, False
+        FakeListener.last = self
+
+    def start(self):
+        self.running = True
+
+    def stop(self):
+        self.running = False
+
+    def is_alive(self):
+        return self.running
+
+
+@pytest.fixture
+def fake_pynput(monkeypatch):
+    mouse = types.SimpleNamespace(Listener=FakeListener)
+    monkeypatch.setitem(sys.modules, "pynput", types.SimpleNamespace(mouse=mouse))
+    monkeypatch.setitem(sys.modules, "pynput.mouse", mouse)
+
+
+def button(name):
+    return types.SimpleNamespace(name=name)
+
+
+def is_mark(colour):
+    return colour.red() > 180 and colour.green() < 120
+
+
+def start_steps(a):
+    a.hotkeys.triggered.emit("steps")
+    QtTest.QTest.mousePress(a.selector, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(10, 20))
+    QtTest.QTest.mouseRelease(a.selector, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(110, 80))
+    return a.steps
+
+
+def test_steps_records_clicks_inside_and_final_image(qapp, tmp_path, monkeypatch, fake_pynput):
+    a = make_app(tmp_path, monkeypatch)
+    steps = start_steps(a)
+    assert steps is not None and a.selector is None
+    assert steps.frame.isVisible() and steps.frame.geometry() == QtCore.QRect(7, 17, 106, 66)  # around 10,20 100x60
+    assert not steps.frame.mask().contains(QtCore.QPoint(50, 30))  # inside stays clickable
+    assert a.steps_action.text().startswith("Stop steps")
+    folder = steps.folder
+    assert folder.parent == tmp_path / "out" and folder.name.endswith("_steps")
+    steps.frame.hide()  # offscreen Qt ignores the mask, so the red frame would fill the grabs
+    click = FakeListener.last.on_click
+    click(50, 40, button("left"), True)
+    click(50, 40, button("left"), False)   # release: nothing
+    click(60, 50, button("right"), True)
+    click(60, 50, button("middle"), True)  # neither left nor right
+    click(300, 300, button("left"), True)  # outside the region
+    QtCore.QCoreApplication.processEvents()
+    assert sorted(p.name for p in folder.iterdir()) == ["001.png", "002.png"]
+    first = QtGui.QImage(str(folder / "001.png"))
+    assert first.size() == QtCore.QSize(100, 60)
+    assert is_mark(first.pixelColor(40 + 14, 20))  # ring around the click at 40,20 in the region
+
+    a.capture("region")  # ignored while recording
+    assert a.selector is None and not list((tmp_path / "out").glob("*.png"))
+    a.hotkeys.triggered.emit("steps")  # same shortcut stops
+    assert a.steps is None and not steps.frame.isVisible() and not FakeListener.last.running
+    assert a.steps_action.text().startswith("Steps")
+    assert sorted(p.name for p in folder.iterdir()) == ["001.png", "002.png", "003.png"]
+    final = QtGui.QImage(str(folder / "003.png"))
+    assert final.size() == QtCore.QSize(100, 60)
+    assert not any(is_mark(final.pixelColor(x, y)) for x in range(100) for y in range(60))
+    assert a.preview.isVisible() and folder.name in a.preview.windowTitle()
+
+
+def test_steps_mark_switched_off(qapp, tmp_path, monkeypatch, fake_pynput):
+    a = make_app(tmp_path, monkeypatch)
+    a.settings["steps"] = {"ring": False, "number": False}
+    steps = start_steps(a)
+    steps.frame.hide()  # offscreen Qt ignores the mask
+    FakeListener.last.on_click(50, 40, button("left"), True)
+    QtCore.QCoreApplication.processEvents()
+    img = QtGui.QImage(str(steps.folder / "001.png"))
+    assert not any(is_mark(img.pixelColor(x, y)) for x in range(100) for y in range(60))
+    a.capture("steps")
+
+
+def test_steps_cancelled_selection_records_nothing(qapp, tmp_path, monkeypatch, fake_pynput):
+    a = make_app(tmp_path, monkeypatch)
+    a.capture("steps")
+    QtTest.QTest.keyClick(a.selector, Qt.Key.Key_Escape)
+    assert a.selector is None and a.steps is None and not (tmp_path / "out").exists()
+
+
+def test_steps_dead_listener_warns(qapp, tmp_path, monkeypatch, fake_pynput, caplog):
+    caplog.set_level("INFO", "screenshot")
+    a = make_app(tmp_path, monkeypatch)
+    steps = start_steps(a)
+    FakeListener.last.running = False  # e.g. X RECORD missing or macOS permission refused
+    steps.check_listener()
+    assert "cannot see your clicks" in a.box.text() and "alive False" in caplog.text
+    a.capture("steps")
+
+
+def test_steps_without_pynput_backend_warns(qapp, tmp_path, monkeypatch, caplog):
+    monkeypatch.setitem(sys.modules, "pynput", None)  # import fails
+    a = make_app(tmp_path, monkeypatch)
+    assert start_steps(a) is None
+    assert "could not start the step recording" in caplog.text and "could not start" in a.box.text()
+    assert a.steps_action.text().startswith("Steps")

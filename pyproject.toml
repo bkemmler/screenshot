@@ -4,6 +4,7 @@ version = "0"  # placeholder required by uv; the app version lives in the file V
 description = "Snagit-like capture tool for Linux/X11, macOS and Windows"
 requires-python = ">=3.11"
 dependencies = [
+    "pynput>=1.8.2",
     "PySide6-Essentials>=6.6",  # QtCore/Gui/Widgets only; the full PySide6 adds ~300 MB WebEngine
     "python-xlib>=0.33; sys_platform == 'linux'",
 ]

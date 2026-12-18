@@ -5,7 +5,11 @@ from pathlib import Path
 
 version = open("VERSION", encoding="utf-8").read().strip()
 
-a = Analysis(["screenshot/__main__.py"], pathex=["."], datas=[("VERSION", ".")])
+# pynput picks its backend with importlib at import time. The contrib hook has to import pynput
+# to find it, which fails on Linux without a display (CI), so name the backends explicitly.
+pynput_backend = {"win32": "win32", "darwin": "darwin"}.get(sys.platform, "xorg")
+a = Analysis(["screenshot/__main__.py"], pathex=["."], datas=[("VERSION", ".")],
+             hiddenimports=[f"pynput.{part}._{pynput_backend}" for part in ("keyboard", "mouse")])
 # English-only UI without a QTranslator: Qt's translation files (~7 MB) are never loaded
 a.datas = [d for d in a.datas if "translations" not in Path(d[0]).parts]
 pyz = PYZ(a.pure)

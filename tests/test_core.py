@@ -7,9 +7,12 @@ from pathlib import Path
 from PySide6 import QtCore, QtGui
 
 from screenshot import VERSION
-from screenshot.core import crop, default_settings, load_settings, save_png, save_settings
+from screenshot.core import (MARK, RING, crop, default_settings, draw_mark, load_settings, logical_rect,
+                             make_steps_dir, save_png, save_settings, save_step, window_at)
 
 NOW = datetime(2026, 12, 18, 13, 5, 9)
+QRect, QPoint = QtCore.QRect, QtCore.QPoint
+WHITE = QtGui.QColor("white")
 
 
 def pixmap(w, h, dpr=1.0):
@@ -20,7 +23,98 @@ def pixmap(w, h, dpr=1.0):
 
 
 def test_version():
-    assert VERSION == "0.2.0"
+    assert VERSION == "0.3.0"
+
+
+def test_steps_dir_name_and_same_second(qapp, tmp_path):
+    first = make_steps_dir(tmp_path / "new", NOW)
+    second = make_steps_dir(tmp_path / "new", NOW)
+    assert first.name == "2026-12-18_13-05-09_steps" and first.is_dir()
+    assert second.name == "2026-12-18_13-05-09_steps_2"
+
+
+def test_save_step_numbering(qapp, tmp_path):
+    assert save_step(pixmap(5, 5), tmp_path, 1).name == "001.png"
+    assert save_step(pixmap(5, 5), tmp_path, 42).name == "042.png"
+    assert QtGui.QImage(str(tmp_path / "042.png")).size() == QtCore.QSize(5, 5)
+
+
+def is_mark(colour):
+    return colour.red() > 180 and colour.green() < 120
+
+
+def test_mark_keeps_the_clicked_element_readable(qapp):
+    pm = pixmap(200, 100)
+    draw_mark(pm, QPoint(100, 50), 7)
+    img = pm.toImage()
+    for dx, dy in ((0, 0), (8, 0), (0, -8), (-8, 6)):  # inside the ring nothing is painted
+        assert img.pixelColor(100 + dx, 50 + dy) == WHITE
+    assert is_mark(img.pixelColor(100 + RING, 50)) and is_mark(img.pixelColor(100, 50 + RING))
+    badge = [(x, y) for x in range(200) for y in range(100) if is_mark(img.pixelColor(x, y))
+             and (x - 100) ** 2 + (y - 50) ** 2 > (RING + 3) ** 2]
+    assert badge and all(x > 100 and y < 50 for x, y in badge)  # top right of the ring
+
+
+def test_mark_badge_stays_in_the_image_at_the_edges(qapp):
+    def badge(click):
+        pm = pixmap(200, 100)
+        draw_mark(pm, click, 123, ring=False)
+        img = pm.toImage()
+        assert img.pixelColor(click) == WHITE
+        return sum(is_mark(img.pixelColor(x, y)) for x in range(200) for y in range(100))
+    whole = badge(QPoint(100, 50))
+    for click in (QPoint(195, 3), QPoint(2, 97), QPoint(195, 97), QPoint(2, 2)):
+        assert badge(click) == whole, click  # moved, not cut off
+
+
+def test_mark_switches(qapp):
+    def marked(**kw):
+        pm = pixmap(100, 100)
+        draw_mark(pm, QPoint(50, 50), 1, **kw)
+        img = pm.toImage()
+        return {(x, y) for x in range(100) for y in range(100) if img.pixelColor(x, y) != WHITE}
+    ring, number = marked(show_number=False), marked(ring=False)
+    assert ring and number and not marked(ring=False, show_number=False)
+    assert all(abs(((x - 50) ** 2 + (y - 50) ** 2) ** 0.5 - RING) < 4 for x, y in ring)  # only the ring
+    assert all(((x - 50) ** 2 + (y - 50) ** 2) ** 0.5 > RING for x, y in number)  # badge outside the ring
+
+
+def test_mark_on_hidpi_uses_logical_position(qapp):
+    pm = pixmap(200, 200, 2.0)  # 100x100 logical
+    draw_mark(pm, QPoint(50, 50), 1, show_number=False)
+    img = pm.toImage()
+    assert img.pixelColor(100, 100) == WHITE and img.pixelColor(100 + 2 * RING, 100) != WHITE
+    assert MARK == QtGui.QColor(230, 30, 30)
+
+
+def test_logical_rect_one_screen():
+    screens = [(QRect(0, 0, 1920, 1080), 1.0)]
+    assert logical_rect(QRect(10, 20, 300, 200), screens) == QRect(10, 20, 300, 200)
+    assert logical_rect(QRect(5000, 20, 30, 20), screens) is None
+
+
+def test_logical_rect_hidpi_and_mixed_screens():
+    # native: left screen 3840x2160 at 2x, right screen 1920x1080 at 1x starting at native x 3840;
+    # Qt keeps each screen's native top-left, so logically the left one is 1920 wide at 0,0
+    screens = [(QRect(0, 0, 1920, 1080), 2.0), (QRect(3840, 0, 1920, 1080), 1.0)]
+    assert logical_rect(QRect(200, 100, 800, 600), screens) == QRect(100, 50, 400, 300)
+    assert logical_rect(QRect(4000, 100, 800, 600), screens) == QRect(4000, 100, 800, 600)
+    click = logical_rect(QRect(1001, 501, 1, 1), screens)  # a click point
+    assert click.topLeft() == QPoint(500, 250) or click.topLeft() == QPoint(501, 251)
+
+
+def test_logical_rect_fractional_scale_with_offset():
+    screens = [(QRect(1920, 0, 1280, 720), 1.5)]  # native 1920x1080 from x 1920
+    assert logical_rect(QRect(1920 + 300, 150, 600, 450), screens) == QRect(1920 + 200, 100, 400, 300)
+
+
+def test_window_at_takes_the_topmost():
+    top, below = QRect(50, 50, 100, 100), QRect(0, 0, 400, 300)
+    windows = [top, below]  # topmost first
+    assert window_at(windows, QPoint(60, 60)) is top
+    assert window_at(windows, QPoint(300, 60)) is below
+    assert window_at(windows, QPoint(500, 60)) is None
+    assert window_at([], QPoint(0, 0)) is None
 
 
 def test_save_png_name_and_content(qapp, tmp_path):
@@ -69,7 +163,27 @@ def test_settings_missing_file_is_created_with_defaults(qapp, tmp_path):
 def test_default_settings(qapp):
     s = default_settings()
     assert Path(s["capture_dir"]).name == "screenshot"
-    assert s["hotkeys"] == {"region": "Ctrl+Alt+R", "fullscreen": "Ctrl+Alt+F"}
+    assert s["hotkeys"] == {"region": "Ctrl+Alt+R", "window": "Ctrl+Alt+W",
+                            "fullscreen": "Ctrl+Alt+F", "steps": "Ctrl+Alt+S"}
+    assert s["steps"] == {"ring": True, "number": True}
+
+
+def test_settings_file_of_0_2_gets_the_new_defaults(qapp, tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"capture_dir": "/x", "hotkeys": {"region": "Alt+X", "fullscreen": "Alt+Y"}}),
+                    encoding="utf-8")
+    s = load_settings(path)
+    assert s["hotkeys"] == {"region": "Alt+X", "window": "Ctrl+Alt+W", "fullscreen": "Alt+Y", "steps": "Ctrl+Alt+S"}
+    assert s["steps"] == {"ring": True, "number": True}
+
+
+def test_settings_steps_mark_switches(qapp, tmp_path, caplog):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"steps": {"ring": False, "number": "no"}}), encoding="utf-8")
+    assert load_settings(path)["steps"] == {"ring": False, "number": True}
+    assert "steps.number must be true or false" in caplog.text
+    path.write_text(json.dumps({"steps": []}), encoding="utf-8")
+    assert load_settings(path)["steps"] == {"ring": True, "number": True}
 
 
 def test_settings_roundtrip_utf8(qapp, tmp_path):
@@ -95,7 +209,7 @@ def test_settings_bad_values_fall_back_one_by_one(qapp, tmp_path, caplog):
                     encoding="utf-8")
     s = load_settings(path)
     assert s["capture_dir"] == default_settings()["capture_dir"]
-    assert s["hotkeys"] == {"region": "Alt+X", "fullscreen": "Ctrl+Alt+F"}
+    assert s["hotkeys"] == {**default_settings()["hotkeys"], "region": "Alt+X"}
     assert "capture_dir must be" in caplog.text and "fullscreen must be" in caplog.text
 
 

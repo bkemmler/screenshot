@@ -5,6 +5,7 @@ from ctypes import wintypes
 import pytest
 
 from screenshot import hotkeys_mac, hotkeys_win
+from screenshot.core import default_settings
 
 HOTKEYS = {"region": "Ctrl+Alt+R", "fullscreen": "Ctrl+Alt+F"}
 
@@ -32,6 +33,15 @@ def test_parse(module, text, expected):
 def test_parse_invalid(module, text, reason):
     with pytest.raises(ValueError, match=reason):
         module.parse(text)
+
+
+@pytest.mark.parametrize("module, window, steps", [
+    (hotkeys_win, (0x3, ord("W")), (0x3, ord("S"))),
+    (hotkeys_mac, (0x1800, 0x0D), (0x1800, 0x01)),
+])
+def test_default_hotkeys_of_m3(qapp, module, window, steps):
+    keys = default_settings()["hotkeys"]
+    assert module.parse(keys["window"]) == window and module.parse(keys["steps"]) == steps
 
 
 def test_mac_has_no_print_key():

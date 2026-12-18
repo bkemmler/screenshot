@@ -1,4 +1,4 @@
-"""Logic without a display: settings, log, file names, cropping."""
+"""Logic without a display: settings, log, file names, cropping, coordinates, click mark."""
 import copy
 import json
 import logging
@@ -8,7 +8,7 @@ from datetime import datetime
 from itertools import count
 from pathlib import Path
 
-from PySide6 import QtCore
+from PySide6 import QtCore, QtGui
 
 log = logging.getLogger("screenshot")
 
@@ -52,7 +52,9 @@ def parse_hotkey(text, modifiers, keys):
 def default_settings():
     pictures = QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.StandardLocation.PicturesLocation)
     return {"capture_dir": str(Path(pictures) / "screenshot"),
-            "hotkeys": {"region": "Ctrl+Alt+R", "fullscreen": "Ctrl+Alt+F"}}
+            "hotkeys": {"region": "Ctrl+Alt+R", "window": "Ctrl+Alt+W",
+                        "fullscreen": "Ctrl+Alt+F", "steps": "Ctrl+Alt+S"},
+            "steps": {"ring": True, "number": True}}  # click mark in step images (F-14)
 
 
 def save_settings(path, settings):
@@ -94,6 +96,16 @@ def load_settings(path):
             result["hotkeys"][mode] = value
         else:
             log.error("settings: hotkey for %s must be a string, using %s", mode, default)
+    steps = data.get("steps", {})
+    if not isinstance(steps, dict):
+        log.error("settings: steps must be an object, using defaults")
+        steps = {}
+    for key, default in settings["steps"].items():
+        value = steps.get(key, default)
+        if isinstance(value, bool):
+            result["steps"][key] = value
+        else:
+            log.error("settings: steps.%s must be true or false, using %s", key, default)
     return result
 
 
@@ -115,6 +127,78 @@ def save_png(pixmap, folder, mode, now=None):
             return path
         except FileExistsError:
             continue
+
+
+def make_steps_dir(folder, now=None):
+    """Create and return the folder of a step recording, YYYY-MM-DD_HH-MM-SS_steps (F-16).
+    A second recording in the same second gets _2, _3 ...; an existing folder is never reused."""
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = (now or datetime.now()).strftime("%Y-%m-%d_%H-%M-%S")
+    for n in count(1):
+        path = folder / (f"{stamp}_steps" if n == 1 else f"{stamp}_steps_{n}")
+        try:
+            path.mkdir()
+            return path
+        except FileExistsError:
+            continue
+
+
+def save_step(pixmap, folder, n):
+    """Write step `n` as 001.png, 002.png ... into `folder` and return the path."""
+    path = folder / f"{n:03d}.png"
+    if not pixmap.save(str(path), "PNG"):
+        raise OSError(f"could not write {path}")
+    return path
+
+
+MARK = QtGui.QColor(230, 30, 30)
+RING = 14  # radius in logical pixels; the inside stays untouched, so the clicked element stays readable
+
+
+def draw_mark(pixmap, pos, number, ring=True, show_number=True):
+    """Mark the click at logical `pos` on `pixmap` (F-14): a hollow ring around it and the
+    step number in a badge beside the ring, moved to the side where it fits in the image."""
+    p = QtGui.QPainter(pixmap)
+    p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+    if ring:
+        for colour, width in ((QtCore.Qt.GlobalColor.white, 5), (MARK, 3)):  # white halo: visible on red too
+            p.setPen(QtGui.QPen(colour, width))
+            p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+            p.drawEllipse(QtCore.QPointF(pos), RING, RING)
+    if show_number:
+        font = p.font()
+        font.setBold(True)
+        font.setPixelSize(13)
+        p.setFont(font)
+        text = str(number)
+        w = max(22, QtGui.QFontMetrics(font).horizontalAdvance(text) + 10)
+        size = pixmap.deviceIndependentSize()
+        x = pos.x() + RING - 2 if pos.x() + RING - 2 + w <= size.width() else pos.x() - RING + 2 - w
+        y = pos.y() - RING - 16 if pos.y() - RING - 16 >= 0 else pos.y() + RING - 6
+        badge = QtCore.QRectF(x, y, w, 22)
+        p.setPen(QtGui.QPen(QtCore.Qt.GlobalColor.white, 1.5))
+        p.setBrush(MARK)
+        p.drawRoundedRect(badge, 11, 11)
+        p.setPen(QtCore.Qt.GlobalColor.white)
+        p.drawText(badge, QtCore.Qt.AlignmentFlag.AlignCenter, text)
+    p.end()
+
+
+def logical_rect(native, screens):
+    """Map a rect in native pixels (X11 root, Windows physical pixels) to Qt's global logical
+    coordinates. Qt keeps each screen's top-left corner and scales from there, so the screen
+    holding the rect's centre decides. `screens`: [(logical geometry, scale)]; None if off-screen."""
+    centre = native.center()
+    for geo, scale in screens:
+        origin = geo.topLeft()
+        if QtCore.QRect(origin, geo.size() * scale).contains(centre):
+            return QtCore.QRect(origin + (native.topLeft() - origin) / scale, native.size() / scale)
+    return None
+
+
+def window_at(windows, pos):
+    """The topmost of `windows` (rects, topmost first) containing `pos`, or None."""
+    return next((w for w in windows if w.contains(pos)), None)
 
 
 def crop(shot, sel):

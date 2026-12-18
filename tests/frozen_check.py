@@ -40,3 +40,11 @@ def test_frozen_app_starts(tmp_path):
     assert f"screenshot {VERSION} starting" in text, text
     assert "frozen True" in text, text
     assert "capture folder" in text, text  # the App with tray and hotkey module came up
+
+
+def test_frozen_app_has_the_pynput_backend():
+    # Steps imports pynput only when a recording starts, so the start test above cannot see it
+    from PyInstaller.archive.readers import pkg_archive_contents
+    backend = {"win32": "win32", "darwin": "darwin"}.get(sys.platform, "xorg")
+    names = set(pkg_archive_contents(str(EXE)))
+    assert {f"pynput.mouse._{backend}", f"pynput.keyboard._{backend}", "screenshot.windowlist"} <= names

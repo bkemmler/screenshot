@@ -1,15 +1,17 @@
-"""Tray icon, capture flow and preview window."""
+"""Tray icon, capture flow, step recorder and preview window."""
 import ctypes
 import os
 import platform
 import signal
 import sys
+import time
 from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from . import VERSION
-from .core import config_dir, crop, load_settings, log, save_png, setup_logging
+from . import VERSION, windowlist
+from .core import (config_dir, crop, draw_mark, load_settings, log, logical_rect, make_steps_dir, save_png,
+                   save_step, setup_logging, window_at)
 
 if sys.platform == "win32":
     from . import hotkeys_win as hotkeys
@@ -25,6 +27,14 @@ OVERLAY_FLAGS = (Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOn
                  | Qt.WindowType.X11BypassWindowManagerHint)  # ignored outside X11
 RED = QtGui.QColor(230, 30, 30)
 MENU_DELAY_MS = 400  # let the tray menu disappear before the screen is grabbed
+BORDER = 3  # width of the Steps frame around the region
+
+
+def native_scales():
+    """[(logical geometry, scale)] of all screens for core.logical_rect. macOS reports
+    windows and clicks in points, which already are Qt's logical pixels."""
+    return [(s.geometry(), 1.0 if sys.platform == "darwin" else s.devicePixelRatio())
+            for s in QtGui.QGuiApplication.screens()]
 
 
 def grab(screen):
@@ -57,6 +67,7 @@ class RegionSelector(QtWidgets.QWidget):
 
     def __init__(self, screen):
         super().__init__(None, OVERLAY_FLAGS)
+        self.screen_ = screen  # not `screen`: QWidget.screen() is a method
         self.shot = grab(screen)
         self.origin = None
         self.sel = QtCore.QRect()
@@ -105,15 +116,33 @@ class RegionSelector(QtWidgets.QWidget):
 
 
 class ScreenPicker(QtCore.QObject):
-    """One overlay per screen, each showing its screen frozen; a left click captures the
-    clicked screen (F-03). Emits `done` with its pixmap, or None if cancelled by Esc or right click."""
+    """One overlay per screen, each showing its screen frozen. Without `windows` the screen
+    under the pointer is highlighted and a left click captures it (F-03). With `windows`
+    (global logical rects, topmost first) the window under the pointer is highlighted and a
+    click captures it, cut to the clicked screen (F-02). Emits `done` with the pixmap, or
+    None if cancelled by Esc or right click."""
     done = QtCore.Signal(object)
 
-    def __init__(self, screens):
+    def __init__(self, screens, windows=None):
         super().__init__()
         shots = [grab(s) for s in screens]  # grab all before any overlay covers a screen
+        self.windows = windows
+        self.hot = None
         self.overlays = [ScreenOverlay(self, s, shot) for s, shot in zip(screens, shots)]
         take_keyboard(self.overlays[0])  # one suffices: Esc arrives there wherever the pointer is
+
+    def target(self, pos):
+        """Global logical rect to capture for a click at `pos`: the window or the screen."""
+        if self.windows is None:
+            return next((o.geometry() for o in self.overlays if o.geometry().contains(pos)), None)
+        return window_at(self.windows, pos)
+
+    def pointer_moved(self):
+        hot = self.target(QtGui.QCursor.pos())
+        if hot != self.hot:  # repaint the full-screen overlays only when the highlight changes
+            self.hot = hot
+            for o in self.overlays:
+                o.update()
 
     def finish(self, pixmap):
         self.overlays[0].releaseKeyboard()
@@ -127,51 +156,169 @@ class ScreenOverlay(QtWidgets.QWidget):
         super().__init__(None, OVERLAY_FLAGS)
         self.picker, self.name, self.shot = picker, screen.name(), shot
         self.setGeometry(screen.geometry())
+        self.setMouseTracking(True)  # window mode: follow the pointer without a button down
         self.show()
+
+    def local(self, rect):
+        """Part of the global rect `rect` on this overlay, in overlay coordinates."""
+        return rect.translated(-self.geometry().topLeft()) & self.rect() if rect else QtCore.QRect()
 
     def paintEvent(self, _):
         p = QtGui.QPainter(self)
         p.drawPixmap(self.rect(), self.shot)
         # asking the cursor instead of tracking enter/leave also covers the pointer already being here at show()
-        if self.geometry().contains(QtGui.QCursor.pos()):
+        hot = self.local(self.picker.target(QtGui.QCursor.pos()))
+        p.setClipRegion(QtGui.QRegion(self.rect()) - QtGui.QRegion(hot))
+        p.fillRect(self.rect(), QtGui.QColor(0, 0, 0, 110))
+        p.setClipping(False)
+        if not hot.isEmpty():
             p.setPen(QtGui.QPen(RED, 4))
-            p.drawRect(self.rect().adjusted(2, 2, -2, -2))
-        else:
-            p.fillRect(self.rect(), QtGui.QColor(0, 0, 0, 110))
+            p.drawRect(hot.adjusted(2, 2, -2, -2))
 
     def enterEvent(self, _):
-        self.update()
+        self.picker.pointer_moved()
 
     def leaveEvent(self, _):
-        self.update()
+        self.picker.pointer_moved()
+
+    def mouseMoveEvent(self, _):
+        self.picker.pointer_moved()
 
     def mousePressEvent(self, e):
-        if e.button() == Qt.MouseButton.LeftButton:
-            log.info("fullscreen: screen %s picked", self.name)
-            self.picker.finish(self.shot)
-        else:
+        if e.button() != Qt.MouseButton.LeftButton:
             self.picker.finish(None)
+            return
+        target = self.picker.target(self.geometry().topLeft() + e.position().toPoint())
+        if target is None:  # window mode, no window under the pointer: keep waiting
+            log.info("window: no window at the click, still picking")
+            return
+        part = self.local(target)
+        log.info("%s: %d,%d %dx%d picked on screen %s", "fullscreen" if self.picker.windows is None else "window",
+                 target.x(), target.y(), target.width(), target.height(), self.name)
+        self.picker.finish(crop(self.shot, part))
 
     def keyPressEvent(self, e):
         if e.key() == Qt.Key.Key_Escape:
             self.picker.finish(None)
 
 
+class Frame(QtWidgets.QWidget):
+    """Red border around the recorded region (F-11). It lies outside the region, so it is never
+    in the images; the mask keeps the inside clickable even without a compositor."""
+
+    def __init__(self, rect):
+        super().__init__(None, OVERLAY_FLAGS | Qt.WindowType.WindowTransparentForInput)
+        self.setGeometry(rect.adjusted(-BORDER, -BORDER, BORDER, BORDER))
+        inner = QtCore.QRect(BORDER, BORDER, rect.width(), rect.height())
+        self.setMask(QtGui.QRegion(self.rect()) - QtGui.QRegion(inner))
+        self.show()
+
+    def paintEvent(self, _):
+        QtGui.QPainter(self).fillRect(self.rect(), RED)
+
+
+class StepsRecorder(QtCore.QObject):
+    """Step recording of the logical rect `sel` on `screen` (F-10 to F-16): every left or right
+    click inside it saves a marked image of the region; stop() saves a final unmarked one.
+    Clicks come from a pynput listener thread through the queued signal `clicked`."""
+    clicked = QtCore.Signal(float, float, float)  # native x, y, time.monotonic() of the press
+    problem = QtCore.Signal(str)  # user-readable message
+
+    def __init__(self, screen, sel, out, mark):
+        super().__init__()
+        from pynput import mouse  # needs a reachable X server on Linux, so not at module level
+        self.screen, self.sel, self.mark = screen, sel, mark
+        self.rect = sel.translated(screen.geometry().topLeft())  # global logical
+        self.n = 0
+        self.listener = mouse.Listener(on_click=self._pynput_click)
+        self.folder = make_steps_dir(out)
+        self.frame = Frame(self.rect)
+        self.clicked.connect(self.on_click)  # emitted in another thread, so queued to this one
+        self.listener.start()
+        QtCore.QTimer.singleShot(1500, self.check_listener)
+        log.info("steps started: region %d,%d %dx%d on screen %s, ring %s, number %s -> %s",
+                 self.rect.x(), self.rect.y(), self.rect.width(), self.rect.height(), screen.name(),
+                 mark["ring"], mark["number"], self.folder)
+
+    def check_listener(self):
+        """pynput reports a failed start only in its thread; macOS without permission listens to nothing."""
+        if self.listener is None:
+            return  # already stopped
+        alive, trusted = self.listener.is_alive(), getattr(self.listener, "IS_TRUSTED", True)  # macOS only
+        log.info("steps: click listener alive %s, macOS trusted %s", alive, trusted)
+        if not alive or not trusted:
+            self.problem.emit(
+                "Steps cannot see your clicks, so no step images are made. Stop the recording."
+                + ("\n\nmacOS: allow screenshot in System Settings > Privacy & Security > Accessibility"
+                   " and > Input Monitoring, then quit and restart screenshot." if sys.platform == "darwin" else "")
+                + "\n\nDetails in the log.")
+
+    def _pynput_click(self, x, y, button, pressed):  # runs in the listener thread
+        if pressed and button.name in ("left", "right"):
+            self.clicked.emit(x, y, time.monotonic())
+
+    def grab(self):
+        return self.screen.grabWindow(0, *self.sel.getRect())  # only the region: fast (F-13, O-6)
+
+    def on_click(self, x, y, t):
+        if self.listener is None:
+            return  # queued before stop()
+        hit = logical_rect(QtCore.QRect(round(x), round(y), 1, 1), native_scales())
+        if hit is None or not self.rect.contains(hit.topLeft()):
+            return
+        if QtWidgets.QApplication.activePopupWidget():
+            log.info("steps: click on our own menu ignored")  # e.g. "Stop steps" in the tray menu
+            return
+        shot = self.grab()
+        delay_ms = (time.monotonic() - t) * 1000  # how far the image is behind the click (F-13)
+        self.n += 1
+        draw_mark(shot, hit.topLeft() - self.rect.topLeft(), self.n, self.mark["ring"], self.mark["number"])
+        path = self.save(shot)
+        log.info("step %d: click at %d,%d, grabbed %.0f ms after the press, %dx%d dpr %s: %s",
+                 self.n, hit.x(), hit.y(), delay_ms, shot.width(), shot.height(),
+                 shot.devicePixelRatio(), path)
+
+    def save(self, pixmap):
+        try:
+            return save_step(pixmap, self.folder, self.n)
+        except OSError:
+            log.exception("could not save step %d in %s", self.n, self.folder)
+            self.problem.emit(f"Could not save step {self.n} in {self.folder}. Details in the log.")
+            return None
+
+    def stop(self):
+        """End the recording; returns the final unmarked image (F-15) and its path."""
+        self.listener.stop()
+        self.listener = None
+        shot = self.grab()
+        self.frame.close()
+        self.n += 1
+        path = self.save(shot)
+        log.info("steps stopped: %d images in %s", self.n, self.folder)
+        return shot, path
+
+
 class App(QtCore.QObject):
     def __init__(self, settings, settings_path):
         super().__init__()
         self.out = Path(settings["capture_dir"]).expanduser()
+        self.settings = settings
         self.settings_path = settings_path
-        self.selector = None
+        self.selector = None  # open RegionSelector or ScreenPicker
+        self.steps = None     # running StepsRecorder
         self.box = None
         self.preview = QtWidgets.QLabel()
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         keys = settings["hotkeys"]
         menu = QtWidgets.QMenu()
-        for mode, label in (("region", "Region"), ("fullscreen", "Fullscreen")):
-            menu.addAction(f"{label}\t{keys[mode]}",
-                           lambda m=mode: QtCore.QTimer.singleShot(MENU_DELAY_MS, lambda: self.capture(m)))
+        actions = {}
+        for mode, label in (("region", "Region"), ("window", "Window"), ("fullscreen", "Fullscreen"),
+                            ("steps", "Steps")):
+            actions[mode] = menu.addAction(
+                f"{label}\t{keys[mode]}",
+                lambda m=mode: QtCore.QTimer.singleShot(MENU_DELAY_MS, lambda: self.capture(m)))
+        self.steps_action = actions["steps"]
         menu.addSeparator()
         menu.addAction(f"Version {VERSION}").setEnabled(False)
         menu.addAction("Quit", QtWidgets.QApplication.quit)
@@ -207,24 +354,66 @@ class App(QtCore.QObject):
     def capture(self, mode):
         log.info("capture requested: %s", mode)
         if self.selector is not None:
+            log.info("%s ignored: a selection is open", mode)
             return
+        if self.steps is not None:
+            if mode == "steps":
+                self.stop_steps()
+            else:  # an overlay over the region would itself turn into step images
+                log.info("%s ignored: a step recording is running", mode)
+                self.tray.showMessage("screenshot", "A step recording is running. Stop it first with "
+                                      f"{self.settings['hotkeys']['steps']} or the tray menu.")
+            return
+        screens = QtGui.QGuiApplication.screens()
         if mode == "fullscreen":  # F-03: the user clicks the screen to capture
-            screens = QtGui.QGuiApplication.screens()
             if len(screens) == 1:  # nothing to choose
                 self.deliver(grab(screens[0]), mode)
                 return
             self.selector = ScreenPicker(screens)
-        else:
+        elif mode == "window":  # F-02
+            try:
+                native = windowlist.list_windows()  # before any overlay exists
+            except Exception:
+                log.exception("could not list the windows")
+                self.tray.showMessage("screenshot", "Window capture failed. Details in the log.",
+                                      QtWidgets.QSystemTrayIcon.MessageIcon.Warning)
+                return
+            scales = native_scales()
+            windows = [r for r in (logical_rect(n, scales) for n in native) if r is not None]
+            log.info("window: %d windows listed, %d of them on a screen", len(native), len(windows))
+            self.selector = ScreenPicker(screens, windows)
+        else:  # region, steps
             screen = QtGui.QGuiApplication.screenAt(QtGui.QCursor.pos()) or QtGui.QGuiApplication.primaryScreen()
             self.selector = RegionSelector(screen)
-        self.selector.done.connect(lambda pixmap: self.selection_done(pixmap, mode))
+        selector = self.selector
+        selector.done.connect(lambda pixmap: self.selection_done(pixmap, mode, selector))
 
-    def selection_done(self, pixmap, mode):
+    def selection_done(self, pixmap, mode, selector):
         self.selector = None
         if pixmap is None:
             log.info("%s cancelled", mode)
+        elif mode == "steps":
+            self.start_steps(selector.screen_, selector.sel)
         else:
             self.deliver(pixmap, mode)
+
+    def start_steps(self, screen, sel):
+        try:
+            self.steps = StepsRecorder(screen, sel, self.out, self.settings["steps"])
+        except Exception:
+            log.exception("could not start the step recording in %s", self.out)
+            self.warn(f"The step recording could not start.\n\nDetails: {self.settings_path.parent / 'screenshot.log'}")
+            return
+        self.steps.problem.connect(self.warn)
+        self.steps_action.setText(f"Stop steps\t{self.settings['hotkeys']['steps']}")
+
+    def stop_steps(self):
+        steps, self.steps = self.steps, None
+        self.steps_action.setText(f"Steps\t{self.settings['hotkeys']['steps']}")
+        shot, path = steps.stop()
+        # shortcut: tray message and preview of the final image until the editor shows the recording (F-17, M4)
+        self.tray.showMessage("screenshot", f"{steps.n} step images in {steps.folder}")
+        self.show_preview(shot, f"{steps.folder.name} - {steps.n} images" if path else "not saved")
 
     def deliver(self, pixmap, mode):
         """Save (F-30), clipboard and preview. The latter two also run if saving fails,
@@ -240,9 +429,9 @@ class App(QtCore.QObject):
                                   "It is in the clipboard. Details in the log.",
                                   QtWidgets.QSystemTrayIcon.MessageIcon.Warning)
         QtGui.QGuiApplication.clipboard().setPixmap(pixmap)
-        self.show_preview(pixmap, path)
+        self.show_preview(pixmap, path.name if path else "not saved")
 
-    def show_preview(self, pixmap, path):
+    def show_preview(self, pixmap, title):
         # shortcut: plain preview window until the editor arrives in M4
         dpr = pixmap.devicePixelRatio()
         box = self.preview.screen().availableGeometry().size() * 0.7 * dpr  # device pixels
@@ -251,7 +440,7 @@ class App(QtCore.QObject):
                                    Qt.TransformationMode.SmoothTransformation)
             pixmap.setDevicePixelRatio(dpr)
         self.preview.setPixmap(pixmap)
-        self.preview.setWindowTitle(f"screenshot - {path.name if path else 'not saved'}")
+        self.preview.setWindowTitle(f"screenshot - {title}")
         self.preview.adjustSize()
         self.preview.show()
         self.preview.raise_()
