@@ -167,7 +167,7 @@ document and hands over the acceptance test. Implementation commits carry
 | M2 | Claude Opus 5.5 | 🔧 implemented | 0.2.0 | `95f5a9a`, `d7d3def` (bundle ID), `6002e8e` (workflow: the variable `ZIP` had the name of `zip`'s options variable, the Linux job did not find its archive) | pending: tests on Windows and macOS |
 | M3 | Claude Opus 5.5 | 🔧 implemented | 0.3.0 | `e8607fd` | Linux: 2026-12-18; pending: Windows and macOS |
 | M4 | Claude Opus 5.5 | 🔧 implemented | 0.4.0 | `8d56d5e` | Linux: 2026-12-18; pending: Windows and macOS |
-| M5 | Claude Opus 5.5 | 🔧 implemented | 1.0.0 | `7e8c478`, `85c5d0f` (F-18, F-29, F-45), `176efbd` (F-18 changed) | pending: test on Linux, then Windows and macOS |
+| M5 | Claude Opus 5.5 | 🔧 implemented | 1.0.0 | `7e8c478`, `85c5d0f` (F-18, F-29, F-45), `176efbd` (F-18 changed), `a67e871` (Linux delivery as AppImage, 2026-12-19; 168 automatic tests green, the AppImage itself not yet built: first GitHub run pending) | pending: test on Linux, then Windows and macOS |
 
 A milestone starts only when the client has approved the previous one. Deviations of the
 implementation from this specification are recorded here per milestone.
@@ -285,6 +285,7 @@ test is repeated in the acceptance test of M5.
 | F-41 | Shortcuts are typed as text (`Ctrl+Alt+R`), not recorded by pressing the keys: a combination screenshot has reserved never reaches a recording field, and on macOS Qt names Cmd "Ctrl". | stays, unless it bothers |
 | F-41, F-42 | If one new shortcut cannot be reserved, all previous shortcuts are restored, not only the failing one. Between release and new reservation there is a short gap in which another program could take a combination. | stays |
 | F-44 | Autostart is not stored in the settings file; the entry itself (Linux `~/.config/autostart/screenshot.desktop`, Windows `HKCU\…\Run`, macOS LaunchAgent `one.mqc.screenshot`) is the only record. Run from source, the option is disabled. | stays |
+| F-44 | Linux AppImage: the entry points at the AppImage file (environment variable `APPIMAGE`), not at the program inside its temporary mount. | stays |
 | F-44 | The entry holds the path of the program. After moving the portable folder the dialog shows that the entry points elsewhere; saving repairs it. Disabling the entry in the system's own startup settings is not detected. | stays |
 | F-44 | macOS: the LaunchAgent takes effect at the next login and shows a "Background Items Added" notice; autostart is refused while the app runs from macOS's temporary copy (App Translocation). Whether the privacy permissions cover a start by the LaunchAgent is untested. | test on macOS |
 | F-51 | A broken settings file is never overwritten: the change applies until Quit, and a message asks to fix or delete the file. Keys the dialog does not know are kept. | stays |
