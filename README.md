@@ -1,7 +1,7 @@
 # screenshot
 
 Snagit-like capture tool for Linux (X11), macOS and Windows.
-**Version 1.0.0:** tray icon, reserved global hotkeys, region, window and fullscreen
+**Version 1.1.0:** tray icon, reserved global hotkeys, region, window and fullscreen
 capture, step recording (Steps), automatic saving, the editor, a settings dialog, optional
 autostart and a log file, built for all three platforms by GitHub Actions.
 
@@ -83,10 +83,10 @@ offered when running from source, see [Autostart](#autostart).
 
 | Default | Action |
 |---|---|
-| `Ctrl+Alt+R` | Region: drag a rectangle on the frozen screen image. `Esc` or right click cancels. |
+| `Ctrl+Alt+R` | Region: drag a rectangle on the frozen screen image. With several screens the frozen image follows the pointer: the screen it enters freezes at that moment, the one it leaves runs live again (and freezes anew when the pointer returns). While the mouse button is held the screen does not change, so a selection lies within one screen. `Esc` or right click cancels. |
 | `Ctrl+Alt+W` | Window: all screens freeze and dim; the window under the pointer is undimmed with a red border, click it to capture it including its title bar. `Esc` or right click cancels. |
 | `Ctrl+Alt+F` | Fullscreen: with one screen, captured at once. With several, all screens freeze and dim; the one under the pointer shows a red border, click it to capture it. `Esc` or right click cancels. |
-| `Ctrl+Alt+S` | Steps: drag the region to record (as for Region); recording starts at once. Press `Ctrl+Alt+S` again (or tray > Stop steps, or Stop in the control window) to stop, also while paused. See [Steps](#steps). |
+| `Ctrl+Alt+S` | Steps: drag the region to record (as for Region, the frozen image follows the pointer between screens); recording starts at once on the screen where the region was drawn. Press `Ctrl+Alt+S` again (or tray > Stop steps, or Stop in the control window) to stop, also while paused. See [Steps](#steps). |
 
 On macOS `Ctrl` is the Control key and `Alt` the Option key, so the defaults are
 `Control+Option+R`, `Control+Option+W`, `Control+Option+F` and `Control+Option+S`.
@@ -383,8 +383,8 @@ start test of the AppImage itself.
   otherwise the build fails.
 
   ```bash
-  git tag v1.0.0
-  git push origin v1.0.0
+  git tag v1.1.0
+  git push origin v1.1.0
   ```
 
   The two zips and the AppImage appear under Releases.

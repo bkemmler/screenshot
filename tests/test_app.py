@@ -66,11 +66,13 @@ class FakeScreen:
     def geometry(self):
         return QtCore.QRect(self.x, 0, 100, 80)
 
+    availableGeometry = geometry
+
     def devicePixelRatio(self):
         return 1.0
 
-    def grabWindow(self, _):
-        pixmap = QtGui.QPixmap(100, 80)
+    def grabWindow(self, _, x=0, y=0, w=100, h=80):  # Steps grabs only its region
+        pixmap = QtGui.QPixmap(w, h)
         pixmap.fill(self.color)
         return pixmap
 
@@ -78,6 +80,11 @@ class FakeScreen:
 def two_screens(monkeypatch):
     screens = [FakeScreen(0, QtGui.QColor("blue")), FakeScreen(100, QtGui.QColor("green"))]
     monkeypatch.setattr(app_module.QtGui.QGuiApplication, "screens", staticmethod(lambda: screens))
+    return screens
+
+
+def pointer(monkeypatch, x, y):
+    monkeypatch.setattr(app_module.QtGui.QCursor, "pos", staticmethod(lambda: QtCore.QPoint(x, y)))
 
 
 def test_fullscreen_click_captures_clicked_screen(qapp, tmp_path, monkeypatch):
@@ -137,6 +144,74 @@ def test_region_cancel_with_escape(qapp, tmp_path, monkeypatch):
     QtTest.QTest.keyClick(a.selector, Qt.Key.Key_Escape)
     assert a.selector is None
     assert not (tmp_path / "out").exists()
+
+
+def test_region_follows_the_pointer_to_another_screen_and_back(qapp, tmp_path, monkeypatch, caplog):
+    caplog.set_level("INFO", "screenshot")
+    screens = two_screens(monkeypatch)
+    pointer(monkeypatch, 50, 40)
+    a = make_app(tmp_path, monkeypatch)
+    a.capture("region")
+    sel = a.selector
+    assert sel.screen_ is screens[0] and sel.geometry() == QtCore.QRect(0, 0, 100, 80)
+    pointer(monkeypatch, 150, 40)
+    QtTest.QTest.qWait(200)  # the poll timer notices the move
+    assert sel.screen_ is screens[1] and sel.geometry() == QtCore.QRect(100, 0, 100, 80) and sel.isVisible()
+    assert "region: pointer moved from screen fake0 to fake100" in caplog.text
+    assert "grabbed screen fake100" in caplog.text
+    shown = sel.grab().toImage().pixelColor(50, 40)  # dimmed green
+    assert shown.green() > 0 and shown.blue() == 0
+    screens[0].color = QtGui.QColor("red")  # the left screen changed while it was live
+    pointer(monkeypatch, 50, 40)
+    sel.follow_pointer()
+    assert sel.screen_ is screens[0] and sel.geometry() == QtCore.QRect(0, 0, 100, 80)
+    assert sel.shot.toImage().pixelColor(5, 5) == QtGui.QColor("red")  # grabbed anew
+    assert caplog.text.count("grabbed screen fake0") == 2
+    QtTest.QTest.keyClick(sel, Qt.Key.Key_Escape)  # Esc still works after the moves
+    assert a.selector is None and not sel.timer.isActive() and not (tmp_path / "out").exists()
+
+
+def test_region_keeps_its_screen_while_the_button_is_held(qapp, tmp_path, monkeypatch):
+    screens = two_screens(monkeypatch)
+    pointer(monkeypatch, 150, 40)
+    a = make_app(tmp_path, monkeypatch)
+    a.capture("region")
+    sel = a.selector
+    assert sel.screen_ is screens[1]
+    QtTest.QTest.mousePress(sel, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(10, 20))
+    pointer(monkeypatch, 50, 40)
+    sel.follow_pointer()
+    assert sel.screen_ is screens[1] and sel.geometry() == QtCore.QRect(100, 0, 100, 80)
+    QtTest.QTest.mouseRelease(sel, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(60, 50))
+    assert a.selector is None and not sel.timer.isActive()
+    files = list((tmp_path / "out").glob("*_region.png"))
+    img = QtGui.QImage(str(files[0]))
+    assert img.size() == QtCore.QSize(50, 30) and img.pixelColor(5, 5) == QtGui.QColor("green")
+    a.editor.hide()
+
+
+def test_steps_record_on_the_screen_of_the_selection(qapp, tmp_path, monkeypatch, fake_pynput):
+    screens = two_screens(monkeypatch)
+    big = QtCore.QRect(100, 0, 500, 300)  # room for the control window below the region
+    screens[1].geometry = screens[1].availableGeometry = lambda: big
+    pointer(monkeypatch, 50, 40)
+    a = make_app(tmp_path, monkeypatch)
+    a.capture("steps")
+    pointer(monkeypatch, 150, 40)
+    a.selector.follow_pointer()
+    QtTest.QTest.mousePress(a.selector, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(10, 20))
+    QtTest.QTest.mouseRelease(a.selector, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(60, 50))
+    steps = a.steps
+    assert steps.screen is screens[1] and steps.rect == QtCore.QRect(110, 20, 50, 30)
+    assert steps.frame.geometry() == QtCore.QRect(107, 17, 56, 36)
+    c = steps.control.geometry()
+    assert steps.control.isVisible() and big.contains(c) and c.top() > steps.frame.geometry().bottom()
+    click(120, 30)
+    img = QtGui.QImage(str(steps.folder / "001.png"))
+    assert img.size() == QtCore.QSize(50, 30) and img.pixelColor(45, 25) == QtGui.QColor("green")
+    a.capture("steps")
+    assert a.steps is None
+    a.editor.hide()
 
 
 def test_second_hotkey_while_selecting_is_ignored(qapp, tmp_path, monkeypatch):

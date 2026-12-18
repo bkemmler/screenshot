@@ -108,9 +108,16 @@ def take_keyboard(overlay):
         QtCore.QTimer.singleShot(300, lambda: log.info("overlay active: %s", overlay.isActiveWindow()))
 
 
+def screen_at(pos):
+    """Screen containing the global logical point `pos`, or None (e.g. a gap between screens)."""
+    return next((s for s in QtGui.QGuiApplication.screens() if s.geometry().contains(pos)), None)
+
+
 class RegionSelector(QtWidgets.QWidget):
     """Full-screen overlay showing a frozen screenshot; drag selects a rectangle (F-01).
-    Emits `done` with the cropped pixmap, or None if cancelled by Esc or right click."""
+    With several screens it follows the pointer: the screen entered is frozen at that moment
+    and covered, the one left runs live again. Emits `done` with the cropped pixmap, or None
+    if cancelled by Esc or right click."""
     done = QtCore.Signal(object)
 
     def __init__(self, screen):
@@ -123,6 +130,26 @@ class RegionSelector(QtWidgets.QWidget):
         self.setCursor(Qt.CursorShape.CrossCursor)
         self.show()
         take_keyboard(self)
+        # the overlay gets no mouse events from the other screens, so the pointer is polled
+        self.timer = QtCore.QTimer(self, interval=50)
+        self.timer.timeout.connect(self.follow_pointer)
+        self.timer.start()
+
+    def follow_pointer(self):
+        """F-01: move to the screen under the pointer, unless a rectangle is being dragged."""
+        screen = screen_at(QtGui.QCursor.pos())
+        if self.origin is not None or screen is None or screen is self.screen_:
+            return
+        log.info("region: pointer moved from screen %s to %s", self.screen_.name(), screen.name())
+        self.shot = grab(screen)  # before the overlay covers it
+        self.screen_ = screen
+        self.setGeometry(screen.geometry())  # the screen left runs live again
+        self.update()
+        take_keyboard(self)  # Esc must keep working after the move
+
+    def closeEvent(self, e):
+        self.timer.stop()
+        super().closeEvent(e)
 
     def paintEvent(self, _):
         p = QtGui.QPainter(self)
@@ -644,7 +671,7 @@ class App(QtCore.QObject):
             log.info("window: %d windows listed, %d of them on a screen", len(native), len(windows))
             self.selector = ScreenPicker(screens, windows)
         else:  # region, steps
-            screen = QtGui.QGuiApplication.screenAt(QtGui.QCursor.pos()) or QtGui.QGuiApplication.primaryScreen()
+            screen = screen_at(QtGui.QCursor.pos()) or QtGui.QGuiApplication.primaryScreen()
             self.selector = RegionSelector(screen)
         selector = self.selector
         selector.done.connect(lambda pixmap: self.selection_done(pixmap, mode, selector))
