@@ -23,7 +23,9 @@ def pixmap(w, h, dpr=1.0):
 
 
 def test_version():
-    assert VERSION == "0.4.0"
+    assert VERSION == (Path(__file__).parent.parent / "VERSION").read_text(encoding="utf-8").strip()
+    parts = VERSION.split(".")
+    assert len(parts) == 3 and all(p.isdigit() for p in parts), VERSION
 
 
 def test_steps_dir_name_and_same_second(qapp, tmp_path):
