@@ -1,6 +1,6 @@
 # Requirements specification `screenshot`
 
-As of 2026-12-18, document version 6 (M3 and M4 accepted on Linux; version 4: F-05 refined after a second alignment: F-05, F-06, F-17,
+As of 2026-12-18, document version 7 (M5 implemented; M3 and M4 accepted on Linux; version 4: F-05 refined after a second alignment: F-05, F-06, F-17,
 F-25, F-27, F-28, F-32, F-36).
 Basis: the alignment of 2026-12-18 (questions Q1 to Q40), the alignment on F-05 of the same
 day (questions Q1 to Q17) and the [feasibility report](Machbarkeit.md) (German).
@@ -91,17 +91,17 @@ step recorder, and none combines scrolling capture, video and an editor on Linux
 | No. | Requirement | Status | Note |
 |---|---|---|---|
 | F-40 | A separate global shortcut per capture mode. Defaults: `Ctrl+Alt+R` region, `Ctrl+Alt+W` window, `Ctrl+Alt+F` fullscreen, `Ctrl+Alt+S` steps. | ✅ approved | region and fullscreen in M1, window and steps in M3 |
-| F-41 | The shortcuts can be changed in the settings dialog. | ⬜ open | M5; already changeable in the settings file |
+| F-41 | The shortcuts can be changed in the settings dialog. | 🔧 implemented | M5 |
 | F-42 | The shortcuts are reserved with the system. If a combination is already taken, an error message appears. | ✅ approved | M1 |
-| F-43 | The program keeps running as a tray icon when the editor is closed. The menu there offers all capture modes, the settings, the version number and Quit. | ⬜ open | tray with region, fullscreen, version and Quit approved in M1, window and steps in M3; settings and own icon M5 |
-| F-44 | Autostart is an option, off by default. | ⬜ open | M5 |
+| F-43 | The program keeps running as a tray icon when the editor is closed. The menu there offers all capture modes, the settings, the version number and Quit. | 🔧 implemented | M5; tray with region, fullscreen, version and Quit approved in M1, window and steps in M3 |
+| F-44 | Autostart is an option, off by default. | 🔧 implemented | M5 |
 
 ### 3.6 Settings and operation
 
 | No. | Requirement | Status | Note |
 |---|---|---|---|
 | F-50 | Settings live in the user profile (Linux: `~/.config/screenshot/`), not next to the program, and survive an update. | ✅ approved | M1 |
-| F-51 | Settings dialog: capture folder, shortcuts, click mark and number for Steps, autostart. | ⬜ open | M5 |
+| F-51 | Settings dialog: capture folder, shortcuts, click mark and number for Steps, autostart. | 🔧 implemented | M5 |
 | F-52 | A log file in the settings folder records start, captures and all errors with the full error message. | ✅ approved | M1 |
 | F-53 | The version number is in the file `VERSION` and in the tray menu. | ✅ approved | M1 |
 
@@ -164,7 +164,7 @@ document and hands over the acceptance test. Implementation commits carry
 | M2 | Claude Opus 5.5 | 🔧 implemented | 0.2.0 | `95f5a9a`, `d7d3def` (bundle ID), `6002e8e` (workflow: the variable `ZIP` had the name of `zip`'s options variable, the Linux job did not find its archive) | pending: tests on Windows and macOS |
 | M3 | Claude Opus 5.5 | 🔧 implemented | 0.3.0 | `e8607fd` | Linux: 2026-12-18; pending: Windows and macOS |
 | M4 | Claude Opus 5.5 | 🔧 implemented | 0.4.0 | `8d56d5e` | Linux: 2026-12-18; pending: Windows and macOS |
-| M5 | Claude Opus 5.5 | ⬜ open | 1.0.0 | | |
+| M5 | Claude Opus 5.5 | 🔧 implemented | 1.0.0 | `7e8c478` | pending: test on Linux, then Windows and macOS |
 
 A milestone starts only when the client has approved the previous one. Deviations of the
 implementation from this specification are recorded here per milestone.
@@ -261,6 +261,29 @@ to the deviations below; they stay as described. Still open: the tests on Window
 | F-27 | Switching "Always on top" makes the window flicker once, because Qt recreates it. | stays |
 | F-05 | On Windows the system may keep the editor from taking the focus; it then only flashes in the taskbar. | test on Windows |
 | Display | Small images are shown at 100 % at most; there is no zoom. | open, if needed |
+
+### M5: state and deviations
+
+Checked: 139 automatic tests green (run by Opus 5.5 and again by Fable 5.2); the PyInstaller
+build on Linux and the start test of the built version ran (as reported by Opus 5.5);
+`autostart.py` reviewed by Fable 5.2. Not checked, because the development environment has no
+screen: the look of the dialog, the folder chooser, real release and reservation of shortcuts,
+the icon in a real tray, a real login with autostart, and everything on Windows and macOS.
+Autostart can only be tested with the built zip, not from source. The client's acceptance
+test covers that.
+
+| Requirement | Deviation | Resolved in |
+|---|---|---|
+| F-41 | Shortcuts are typed as text (`Ctrl+Alt+R`), not recorded by pressing the keys: a combination screenshot has reserved never reaches a recording field, and on macOS Qt names Cmd "Ctrl". | stays, unless it bothers |
+| F-41, F-42 | If one new shortcut cannot be reserved, all previous shortcuts are restored, not only the failing one. Between release and new reservation there is a short gap in which another program could take a combination. | stays |
+| F-44 | Autostart is not stored in the settings file; the entry itself (Linux `~/.config/autostart/screenshot.desktop`, Windows `HKCU\…\Run`, macOS LaunchAgent `one.mqc.screenshot`) is the only record. Run from source, the option is disabled. | stays |
+| F-44 | The entry holds the path of the program. After moving the portable folder the dialog shows that the entry points elsewhere; saving repairs it. Disabling the entry in the system's own startup settings is not detected. | stays |
+| F-44 | macOS: the LaunchAgent takes effect at the next login and shows a "Background Items Added" notice; autostart is refused while the app runs from macOS's temporary copy (App Translocation). Whether the privacy permissions cover a start by the LaunchAgent is untested. | test on macOS |
+| F-51 | A broken settings file is never overwritten: the change applies until Quit, and a message asks to fix or delete the file. Keys the dialog does not know are kept. | stays |
+| F-51 | A capture triggered while the settings dialog is open shows the dialog in the image. | stays, unless it bothers |
+| F-14 | A running Steps recording keeps the mark settings it started with. | stays |
+| F-43 | The icon is drawn in code (blue square, white corners, red dot); there is no icon file. | stays, unless it bothers |
+| Log | Still no rotation; the README says how to delete the log. | open, if needed |
 
 ## 8. Open points and risks
 
