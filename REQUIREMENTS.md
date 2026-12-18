@@ -41,7 +41,7 @@ step recorder, and none combines scrolling capture, video and an editor on Linux
 | No. | Requirement | Status | Note |
 |---|---|---|---|
 | F-01 | **Region:** the user drags a rectangle. The selection lies within one screen. `Esc` or a right click cancels. | ✅ approved | M1 |
-| F-02 | **Window:** on hover the window under the pointer is highlighted; a click captures it including its title bar. | 🔧 implemented | M3 |
+| F-02 | **Window:** on hover the window under the pointer is highlighted; a click captures it including its title bar. | ✅ approved | M3 |
 | F-03 | **Fullscreen:** with several screens the user picks the screen with a click; the screen under the pointer is highlighted, `Esc` or a right click cancels. The capture shows the state at the moment of triggering. With a single screen the capture happens at once. (Changed on 2026-12-18 at the client's request; before: the screen under the pointer, without a click.) | ✅ approved | M1 |
 | F-04 | The mouse pointer is not visible in the images. | ✅ approved | M1 |
 | F-05 | After every capture (region, window, fullscreen) the editor opens with the image; there is no switch to turn this off. There is exactly one editor window: it is reused and comes to the front with the focus. The unedited original is in the clipboard at once. Fixed order: save, clipboard, editor; an error in one step is logged and shown as a tray message and does not stop the following steps. | ⬜ open | clipboard approved in M1; a plain preview window stands in for the editor, unchanged, until M4 |
@@ -51,13 +51,13 @@ step recorder, and none combines scrolling capture, video and an editor on Linux
 
 | No. | Requirement | Status | Note |
 |---|---|---|---|
-| F-10 | The Steps shortcut starts the region selection and then the recording at once. The same shortcut or the tray menu stops it. | 🔧 implemented | M3 |
-| F-11 | While recording, the region has a visible frame. The frame does not appear in the images, and the application inside the region stays usable. | 🔧 implemented | M3 |
-| F-12 | Every left or right click inside the region produces an image of the region. Clicks outside, keyboard input and scrolling produce none. | 🔧 implemented | M3 |
-| F-13 | The image shows the state before the application reacts to the click. | 🔧 implemented | M3 |
-| F-14 | The click position is marked with a ring and the running step number. Ring and number can be switched off separately in the settings. The mark must not make the clicked element unreadable. | 🔧 implemented | M3, via `steps.ring` and `steps.number` in the settings file; dialog see F-51 |
-| F-15 | Stopping produces a final image without a mark. | 🔧 implemented | M3 |
-| F-16 | Every recording lies in its own subfolder `YYYY-MM-DD_HH-MM-SS_steps/` with `001.png`, `002.png` … | 🔧 implemented | M3 |
+| F-10 | The Steps shortcut starts the region selection and then the recording at once. The same shortcut or the tray menu stops it. | ✅ approved | M3 |
+| F-11 | While recording, the region has a visible frame. The frame does not appear in the images, and the application inside the region stays usable. | ✅ approved | M3 |
+| F-12 | Every left or right click inside the region produces an image of the region. Clicks outside, keyboard input and scrolling produce none. | ✅ approved | M3 |
+| F-13 | The image shows the state before the application reacts to the click. | ✅ approved | M3 |
+| F-14 | The click position is marked with a ring and the running step number. Ring and number can be switched off separately in the settings. The mark must not make the clicked element unreadable. | ✅ approved | M3, via `steps.ring` and `steps.number` in the settings file; dialog see F-51 |
+| F-15 | Stopping produces a final image without a mark. | ✅ approved | M3 |
+| F-16 | Every recording lies in its own subfolder `YYYY-MM-DD_HH-MM-SS_steps/` with `001.png`, `002.png` … | ✅ approved | M3 |
 | F-17 | After stopping, the editor opens. The recording appears as one entry in which the user pages through the images and edits each one. A Steps recording puts nothing into the clipboard. | ⬜ open | M4 |
 
 ### 3.3 Editor
@@ -90,10 +90,10 @@ step recorder, and none combines scrolling capture, video and an editor on Linux
 
 | No. | Requirement | Status | Note |
 |---|---|---|---|
-| F-40 | A separate global shortcut per capture mode. Defaults: `Ctrl+Alt+R` region, `Ctrl+Alt+W` window, `Ctrl+Alt+F` fullscreen, `Ctrl+Alt+S` steps. | 🔧 implemented | region and fullscreen approved in M1; window and steps built in M3 |
+| F-40 | A separate global shortcut per capture mode. Defaults: `Ctrl+Alt+R` region, `Ctrl+Alt+W` window, `Ctrl+Alt+F` fullscreen, `Ctrl+Alt+S` steps. | ✅ approved | region and fullscreen in M1, window and steps in M3 |
 | F-41 | The shortcuts can be changed in the settings dialog. | ⬜ open | M5; already changeable in the settings file |
 | F-42 | The shortcuts are reserved with the system. If a combination is already taken, an error message appears. | ✅ approved | M1 |
-| F-43 | The program keeps running as a tray icon when the editor is closed. The menu there offers all capture modes, the settings, the version number and Quit. | ⬜ open | tray with region, fullscreen, version and Quit approved in M1; window and steps built in M3; settings and own icon M5 |
+| F-43 | The program keeps running as a tray icon when the editor is closed. The menu there offers all capture modes, the settings, the version number and Quit. | ⬜ open | tray with region, fullscreen, version and Quit approved in M1, window and steps in M3; settings and own icon M5 |
 | F-44 | Autostart is an option, off by default. | ⬜ open | M5 |
 
 ### 3.6 Settings and operation
@@ -162,7 +162,7 @@ document and hands over the acceptance test. Implementation commits carry
 |---|---|---|---|---|---|
 | M1 | Claude Opus 5.5 | ✅ approved | 0.1.0 | `90c2485`, `9dba6b3` (F-03 new) | 2026-12-18 |
 | M2 | Claude Opus 5.5 | 🔧 implemented | 0.2.0 | `95f5a9a`, `d7d3def` (bundle ID), `6002e8e` (workflow: the variable `ZIP` had the name of `zip`'s options variable, the Linux job did not find its archive) | pending: tests on Windows and macOS |
-| M3 | Claude Opus 5.5 | 🔧 implemented | 0.3.0 | `e8607fd` | pending: test on Linux, then Windows and macOS |
+| M3 | Claude Opus 5.5 | 🔧 implemented | 0.3.0 | `e8607fd` | Linux: 2026-12-18; pending: Windows and macOS |
 | M4 | Claude Opus 5.5 | ⬜ open | | | |
 | M5 | Claude Opus 5.5 | ⬜ open | 1.0.0 | | |
 
@@ -217,6 +217,12 @@ built version ran (as reported by Opus 5.5); `windowlist.py` reviewed by Fable 5
 checked, because the development environment has no screen: the window list of the real
 window manager, the click listener, the recording frame, mixed scaling, and everything on
 Windows and macOS. The client's acceptance test covers that.
+
+Addendum 2026-12-18: the client accepted M3 on Linux (Cinnamon/X11, one screen 1920x1080,
+scaling 1.0). The log of the run shows all four modes saving, 27 images for a Steps recording
+with 26 clicks, and 6 to 10 ms between click and image (F-13, O-6). The grab diagnosis
+reported "1 colours in 16 samples" although the images were correct: a false alarm, the line
+is only a hint. Still open: the tests on Windows and macOS, and the preview window error below.
 
 | Requirement | Deviation | Resolved in |
 |---|---|---|
