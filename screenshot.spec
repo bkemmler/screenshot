@@ -15,4 +15,5 @@ exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="screenshot",
 coll = COLLECT(exe, a.binaries, a.datas, name="screenshot", upx=False)
 if sys.platform == "darwin":
     app = BUNDLE(coll, name="screenshot.app", version=version,
+                 bundle_identifier="one.mqc.screenshot",  # stable identity for Screen Recording permission
                  info_plist={"LSUIElement": True})  # tray only, no Dock icon
