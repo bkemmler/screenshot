@@ -31,7 +31,8 @@ jobs:
       - name: Read VERSION, compare with tag
         run: |
           version="$(tr -d '[:space:]' < VERSION)"
-          echo "ZIP=screenshot_v${version}_${{ matrix.name }}.zip" >> "$GITHUB_ENV"
+          # not ZIP: Info-ZIP's zip reads $ZIP and $ZIPOPT as default options
+          echo "ZIP_NAME=screenshot_v${version}_${{ matrix.name }}.zip" >> "$GITHUB_ENV"
           if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v${version}" ]]; then
             echo "::error::tag $GITHUB_REF_NAME does not match VERSION $version"
             exit 1
@@ -50,19 +51,19 @@ jobs:
       - name: Zip (Linux)
         if: runner.os == 'Linux'
         working-directory: dist
-        run: zip -qry "../$ZIP" screenshot  # -y keeps symlinks
+        run: zip -qry "../$ZIP_NAME" screenshot  # -y keeps symlinks
       - name: Zip (macOS)
         if: runner.os == 'macOS'
         # ditto keeps symlinks and the ad-hoc signature intact; a plain zip breaks the .app
-        run: ditto -c -k --keepParent dist/screenshot.app "$ZIP"
+        run: ditto -c -k --keepParent dist/screenshot.app "$ZIP_NAME"
       - name: Zip (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: Compress-Archive -Path dist/screenshot -DestinationPath $env:ZIP
+        run: Compress-Archive -Path dist/screenshot -DestinationPath $env:ZIP_NAME
 
       - uses: actions/upload-artifact@v7
         with:
-          path: ${{ env.ZIP }}
+          path: ${{ env.ZIP_NAME }}
           archive: false  # the zip itself, not a zip in a zip
           if-no-files-found: error
 
