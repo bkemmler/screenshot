@@ -176,6 +176,10 @@ Tastenkürzel-Module für Windows und macOS von Fable 5.2 gegengelesen. Nicht ge
 des Workflows auf GitHub und alles auf Windows und macOS (Tastenkürzel, Auswahl-Overlay,
 Aufnahme, Freigabe unsignierter Programme). Das deckt der Abnahmetest des Auftraggebers ab.
 
+Nachtrag 2026-12-18: Der Workflow lief auf GitHub für den Tag `v0.2.0` mit allen vier Jobs
+durch (laut Auftraggeber), das Release mit den drei Zips liegt vor. Der erste Anlauf scheiterte
+am Linux-Job, siehe `6002e8e`. Weiter offen: die Tests auf Windows und macOS.
+
 | Anforderung | Abweichung | Erledigt in |
 |---|---|---|
 | O-3 | macOS-Tastenkürzel mit echter Reservierung über Carbon `RegisterEventHotKey`, ohne Bedienungshilfen-Erlaubnis. Erkannt werden nur Kürzel, die ein anderes Programm exklusiv reserviert hat; Systemkürzel nicht. Seit macOS 15 sind Kürzel nur mit Option oder Option+Shift nicht erlaubt. | Bestätigung im Abnahmetest |
