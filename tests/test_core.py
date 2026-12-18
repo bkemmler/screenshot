@@ -20,7 +20,7 @@ def pixmap(w, h, dpr=1.0):
 
 
 def test_version():
-    assert VERSION == "0.1.0"
+    assert VERSION == "0.2.0"
 
 
 def test_save_png_name_and_content(qapp, tmp_path):

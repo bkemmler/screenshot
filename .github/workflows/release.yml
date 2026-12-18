@@ -1,0 +1,88 @@
+# Builds one portable zip per platform with PyInstaller.
+# Tag push vX.Y.Z (must equal VERSION): zips are attached to a GitHub Release.
+# Manual run (Actions > release > Run workflow): zips are only kept as workflow artifacts.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false  # one broken platform must not hide the others
+      matrix:
+        include:
+          - {os: ubuntu-22.04, name: linux}  # oldest glibc still offered: the binary runs on newer systems
+          - {os: macos-latest, name: macos}  # Apple Silicon
+          - {os: windows-latest, name: windows}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+
+      - name: Read VERSION, compare with tag
+        run: |
+          version="$(tr -d '[:space:]' < VERSION)"
+          echo "ZIP=screenshot_v${version}_${{ matrix.name }}.zip" >> "$GITHUB_ENV"
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v${version}" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match VERSION $version"
+            exit 1
+          fi
+
+      - name: Qt runtime libraries (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1
+
+      - run: uv sync --locked
+      - run: uv run pytest -q
+      - run: uv run pyinstaller --noconfirm screenshot.spec
+      - name: Smoke test of the frozen app
+        run: uv run pytest -q -s tests/frozen_check.py
+
+      - name: Zip (Linux)
+        if: runner.os == 'Linux'
+        working-directory: dist
+        run: zip -qry "../$ZIP" screenshot  # -y keeps symlinks
+      - name: Zip (macOS)
+        if: runner.os == 'macOS'
+        # ditto keeps symlinks and the ad-hoc signature intact; a plain zip breaks the .app
+        run: ditto -c -k --keepParent dist/screenshot.app "$ZIP"
+      - name: Zip (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path dist/screenshot -DestinationPath $env:ZIP
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ env.ZIP }}
+          archive: false  # the zip itself, not a zip in a zip
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: zips
+          merge-multiple: true
+          skip-decompress: true  # the artifacts are our zips: keep them, do not unpack them
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          find zips -type f
+          test "$(find zips -name 'screenshot_v*.zip' | wc -l)" -eq 3  # all three platforms
+          gh release create "$GITHUB_REF_NAME" $(find zips -name 'screenshot_v*.zip') \
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes

@@ -1,4 +1,4 @@
-"""Capture flow on the offscreen platform, X11 hotkeys replaced by a stub."""
+"""Capture flow on the offscreen platform, platform hotkeys replaced by a stub."""
 from PySide6 import QtCore, QtGui, QtTest
 
 from screenshot import app as app_module
@@ -17,7 +17,7 @@ class StubHotkeys(QtCore.QObject):
 
 def make_app(tmp_path, monkeypatch, errors=()):
     StubHotkeys.errors = list(errors)
-    monkeypatch.setattr(app_module.hotkeys_x11, "X11Hotkeys", StubHotkeys)
+    monkeypatch.setattr(app_module.hotkeys, "Hotkeys", StubHotkeys)
     settings = default_settings()
     settings["capture_dir"] = str(tmp_path / "out")
     return app_module.App(settings, tmp_path / "settings.json")
@@ -44,6 +44,9 @@ class FakeScreen:
 
     def geometry(self):
         return QtCore.QRect(self.x, 0, 100, 80)
+
+    def devicePixelRatio(self):
+        return 1.0
 
     def grabWindow(self, _):
         pixmap = QtGui.QPixmap(100, 80)
@@ -135,7 +138,7 @@ def test_taken_hotkey_shows_warning(qapp, tmp_path, monkeypatch):
 def test_no_x_connection_keeps_running(qapp, tmp_path, monkeypatch):
     def broken(_hotkeys):
         raise ConnectionRefusedError("no X server")
-    monkeypatch.setattr(app_module.hotkeys_x11, "X11Hotkeys", broken)
+    monkeypatch.setattr(app_module.hotkeys, "Hotkeys", broken)
     a = app_module.App(default_settings(), tmp_path / "settings.json")
     assert "not available" in a.box.text()
 
@@ -149,3 +152,9 @@ def test_unwritable_capture_dir_still_copies(qapp, tmp_path, monkeypatch):
     a.capture("fullscreen")
     assert not QtGui.QGuiApplication.clipboard().image().isNull()
     assert "not saved" in a.preview.windowTitle()
+
+
+def test_grab_logs_what_a_blank_capture_needs(qapp, caplog):
+    caplog.set_level("INFO", "screenshot")
+    app_module.grab(FakeScreen(100, QtGui.QColor("blue")))
+    assert "grabbed screen fake100 at 100,0 100x80 dpr 1.0: pixmap 100x80 dpr 1.0 null False, 1 colours" in caplog.text

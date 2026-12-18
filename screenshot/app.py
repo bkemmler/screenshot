@@ -1,4 +1,5 @@
 """Tray icon, capture flow and preview window."""
+import ctypes
 import os
 import platform
 import signal
@@ -7,14 +8,46 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from . import VERSION, hotkeys_x11
+from . import VERSION
 from .core import config_dir, crop, load_settings, log, save_png, setup_logging
 
+if sys.platform == "win32":
+    from . import hotkeys_win as hotkeys
+elif sys.platform == "darwin":
+    from . import hotkeys_mac as hotkeys
+else:
+    from . import hotkeys_x11 as hotkeys
+
 Qt = QtCore.Qt
+# shortcut: on macOS the live menu bar may stay above a stay-on-top window, so a drag cannot
+# start there; raise the NSWindow level natively if users need that strip.
 OVERLAY_FLAGS = (Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
-                 | Qt.WindowType.X11BypassWindowManagerHint)
+                 | Qt.WindowType.X11BypassWindowManagerHint)  # ignored outside X11
 RED = QtGui.QColor(230, 30, 30)
 MENU_DELAY_MS = 400  # let the tray menu disappear before the screen is grabbed
+
+
+def grab(screen):
+    """Frozen image of `screen`, logged with everything needed to diagnose a black or
+    empty capture (e.g. missing macOS Screen Recording permission) from the log alone."""
+    shot = screen.grabWindow(0)  # screen grabs carry no mouse cursor (F-04)
+    colours = 0
+    if not shot.isNull():
+        img = shot.toImage().scaled(4, 4)  # 16 samples; 1 colour hints at a blank capture
+        colours = len({img.pixel(x, y) for x in range(4) for y in range(4)})
+    g = screen.geometry()
+    log.info("grabbed screen %s at %d,%d %dx%d dpr %s: pixmap %dx%d dpr %s null %s, %d colours in 16 samples",
+             screen.name(), g.x(), g.y(), g.width(), g.height(), screen.devicePixelRatio(),
+             shot.width(), shot.height(), shot.devicePixelRatio(), shot.isNull(), colours)
+    return shot
+
+
+def take_keyboard(overlay):
+    overlay.grabKeyboard()  # X11: bypass-WM windows get no focus, Esc needs the grab
+    if sys.platform != "linux":  # elsewhere the grab is Qt-internal: the window must be active for Esc
+        overlay.raise_()
+        overlay.activateWindow()
+        QtCore.QTimer.singleShot(300, lambda: log.info("overlay active: %s", overlay.isActiveWindow()))
 
 
 class RegionSelector(QtWidgets.QWidget):
@@ -24,13 +57,13 @@ class RegionSelector(QtWidgets.QWidget):
 
     def __init__(self, screen):
         super().__init__(None, OVERLAY_FLAGS)
-        self.shot = screen.grabWindow(0)  # X11 grabs carry no mouse cursor (F-04)
+        self.shot = grab(screen)
         self.origin = None
         self.sel = QtCore.QRect()
         self.setGeometry(screen.geometry())
         self.setCursor(Qt.CursorShape.CrossCursor)
         self.show()
-        self.grabKeyboard()  # bypass-WM windows get no focus, Esc needs the grab
+        take_keyboard(self)
 
     def paintEvent(self, _):
         p = QtGui.QPainter(self)
@@ -78,9 +111,9 @@ class ScreenPicker(QtCore.QObject):
 
     def __init__(self, screens):
         super().__init__()
-        shots = [s.grabWindow(0) for s in screens]  # grab all before any overlay covers a screen
+        shots = [grab(s) for s in screens]  # grab all before any overlay covers a screen
         self.overlays = [ScreenOverlay(self, s, shot) for s, shot in zip(screens, shots)]
-        self.overlays[0].grabKeyboard()  # one grab suffices: Esc arrives there wherever the pointer is
+        take_keyboard(self.overlays[0])  # one suffices: Esc arrives there wherever the pointer is
 
     def finish(self, pixmap):
         self.overlays[0].releaseKeyboard()
@@ -153,7 +186,7 @@ class App(QtCore.QObject):
         log.info("capture folder %s", self.out)
 
         try:
-            self.hotkeys = hotkeys_x11.X11Hotkeys(keys)
+            self.hotkeys = hotkeys.Hotkeys(keys)
         except Exception:
             log.exception("global hotkeys unavailable")
             self.warn("Global shortcuts are not available, use the tray menu.\n"
@@ -178,7 +211,7 @@ class App(QtCore.QObject):
         if mode == "fullscreen":  # F-03: the user clicks the screen to capture
             screens = QtGui.QGuiApplication.screens()
             if len(screens) == 1:  # nothing to choose
-                self.deliver(screens[0].grabWindow(0), mode)
+                self.deliver(grab(screens[0]), mode)
                 return
             self.selector = ScreenPicker(screens)
         else:
@@ -199,7 +232,8 @@ class App(QtCore.QObject):
         path = None
         try:
             path = save_png(pixmap, self.out, mode)
-            log.info("%s %dx%d saved: %s", mode, pixmap.width(), pixmap.height(), path)
+            log.info("%s %dx%d dpr %s saved: %s", mode, pixmap.width(), pixmap.height(),
+                     pixmap.devicePixelRatio(), path)
         except OSError:
             log.exception("could not save %s capture in %s", mode, self.out)
             self.tray.showMessage("screenshot", f"Could not save the capture in {self.out}. "
@@ -224,6 +258,22 @@ class App(QtCore.QObject):
         self.preview.activateWindow()
 
 
+def mac_screen_capture_allowed():
+    """macOS: without the Screen Recording permission, grabs silently show only the desktop
+    background. Preflight checks without a prompt; Request shows the system prompt (once)."""
+    try:
+        cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+        cg.CGPreflightScreenCaptureAccess.restype = cg.CGRequestScreenCaptureAccess.restype = ctypes.c_bool
+        allowed = cg.CGPreflightScreenCaptureAccess()
+        log.info("macOS Screen Recording permission: %s", allowed)
+        if not allowed:
+            cg.CGRequestScreenCaptureAccess()
+        return allowed
+    except Exception:
+        log.exception("could not check the macOS Screen Recording permission")
+        return True  # unknown: do not nag; the grab log lines still show a blank capture
+
+
 def main():
     folder = config_dir()
     setup_logging(folder)
@@ -232,12 +282,27 @@ def main():
     app.setApplicationName("screenshot")
     app.setQuitOnLastWindowClosed(False)
     signal.signal(signal.SIGINT, signal.SIG_DFL)  # Ctrl+C in the terminal quits
+    log.info("Qt %s, platform %s, frozen %s, executable %s", QtCore.qVersion(), app.platformName(),
+             getattr(sys, "frozen", False), sys.executable)
+    for s in app.screens():
+        g = s.geometry()
+        log.info("screen %s at %d,%d %dx%d dpr %s", s.name(), g.x(), g.y(), g.width(), g.height(),
+                 s.devicePixelRatio())
 
-    if os.environ.get("XDG_SESSION_TYPE") == "wayland":
+    if sys.platform == "linux" and os.environ.get("XDG_SESSION_TYPE") == "wayland":
         log.error("Wayland session detected, exiting")
         QtWidgets.QMessageBox.critical(None, "screenshot",
                                        "Wayland is not supported. Please log in with an X11 session.")
         return 1
+
+    box = None
+    if sys.platform == "darwin" and not mac_screen_capture_allowed():
+        box = QtWidgets.QMessageBox(
+            QtWidgets.QMessageBox.Icon.Warning, "screenshot",
+            "screenshot has no Screen Recording permission, so captures show only the desktop"
+            " background.\n\nAllow it in System Settings > Privacy & Security > Screen Recording,"
+            " then quit and restart screenshot.")
+        box.show()  # non-modal: the tray starts anyway
 
     settings_path = folder / "settings.json"
     _app = App(load_settings(settings_path), settings_path)  # noqa: F841 - must stay referenced

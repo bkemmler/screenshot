@@ -23,13 +23,30 @@ def setup_logging(folder):
     """Log file in the settings folder (F-52); also catches unhandled errors and Qt warnings."""
     folder.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
-                        handlers=[logging.FileHandler(folder / "screenshot.log", encoding="utf-8"),
-                                  logging.StreamHandler()])
+                        handlers=[logging.FileHandler(folder / "screenshot.log", encoding="utf-8")]
+                        # frozen windowed builds (Windows, macOS) have no stderr
+                        + ([logging.StreamHandler()] if sys.stderr else []))
     sys.excepthook = lambda *exc: log.critical("unhandled error", exc_info=exc)
     threading.excepthook = lambda a: log.critical(
         "unhandled error in thread %s", a.thread.name if a.thread else "?",
         exc_info=(a.exc_type, a.exc_value, a.exc_traceback))
     QtCore.qInstallMessageHandler(lambda _mode, _ctx, msg: log.warning("Qt: %s", msg))
+
+
+def parse_hotkey(text, modifiers, keys):
+    """'Ctrl+Alt+R' -> (modifier mask, key code) using the platform tables `modifiers`
+    (lower-case names) and `keys` (upper-case names). Raises ValueError with a readable reason."""
+    *mods, key = [part.strip() for part in text.split("+")]
+    mask = 0
+    for m in mods:
+        if m.lower() not in modifiers:
+            raise ValueError(f"unknown modifier '{m}'")
+        mask |= modifiers[m.lower()]
+    if key.upper() not in keys:
+        raise ValueError(f"unknown key '{key}'")
+    if len(key) == 1 and not mask:
+        raise ValueError("a single key needs at least one modifier")
+    return mask, keys[key.upper()]
 
 
 def default_settings():

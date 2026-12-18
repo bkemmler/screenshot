@@ -36,7 +36,7 @@ def parse(text):
     return mask, keysym
 
 
-class X11Hotkeys(QtCore.QObject):
+class Hotkeys(QtCore.QObject):
     """Grabs the hotkeys on its own X connection and emits `triggered(mode)`."""
     triggered = QtCore.Signal(str)
 

@@ -3,10 +3,13 @@ import os
 from types import SimpleNamespace
 
 import pytest
-from Xlib import X, XK, error
 
-from screenshot import hotkeys_x11
-from screenshot.hotkeys_x11 import LOCK_VARIANTS, X11Hotkeys, parse
+pytest.importorskip("Xlib")  # python-xlib is installed on Linux only
+from Xlib import X, XK, error  # noqa: E402
+
+from screenshot import hotkeys_x11  # noqa: E402
+from screenshot.hotkeys_x11 import LOCK_VARIANTS, parse  # noqa: E402
+from screenshot.hotkeys_x11 import Hotkeys as X11Hotkeys  # noqa: E402
 
 CTRL_ALT = X.ControlMask | X.Mod1Mask
 
