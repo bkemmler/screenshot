@@ -29,7 +29,7 @@ macOS vereint.
 |---|---|
 | F-01 | **Region:** Der Nutzer zieht ein Rechteck auf. Die Auswahl liegt innerhalb eines Bildschirms. `Esc` oder Rechtsklick bricht ab. |
 | F-02 | **Fenster:** Beim Überfahren wird das Fenster unter der Maus hervorgehoben; ein Klick nimmt es mit Titelleiste auf. |
-| F-03 | **Fullscreen:** Aufgenommen wird der Bildschirm, auf dem der Mauszeiger steht. |
+| F-03 | **Fullscreen:** Bei mehreren Bildschirmen wählt der Anwender den Bildschirm per Klick; der Bildschirm unter dem Mauszeiger ist hervorgehoben, Esc oder Rechtsklick bricht ab. Aufgenommen wird der Zustand im Moment des Auslösens. Bei nur einem Bildschirm wird sofort aufgenommen. (Geändert am 2026-12-18 auf Wunsch des Auftraggebers; vorher: Bildschirm unter dem Mauszeiger ohne Klick.) |
 | F-04 | Der Mauszeiger ist auf den Bildern nicht zu sehen. |
 | F-05 | Nach jeder Aufnahme öffnet sich der Editor mit dem Bild, und das Bild liegt in der Zwischenablage. |
 
@@ -143,7 +143,7 @@ gegen dieses Dokument und übergibt den Abnahmetest. Commits der Umsetzung trage
 
 | Nr. | Umsetzung durch | Status | Version | Commit | Abnahme durch Auftraggeber |
 |---|---|---|---|---|---|
-| M1 | Claude Opus 5.5 | umgesetzt 2026-12-18, wartet auf Abnahme | 0.1.0 | `90c2485` | offen |
+| M1 | Claude Opus 5.5 | umgesetzt 2026-12-18, wartet auf Abnahme | 0.1.0 | `90c2485`, `9dba6b3` (F-03 neu) | offen |
 | M2 | Claude Opus 5.5 | offen | | | |
 | M3 | Claude Opus 5.5 | offen | | | |
 | M4 | Claude Opus 5.5 | offen | | | |
@@ -154,7 +154,7 @@ der Umsetzung vom Pflichtenheft werden hier je Meilenstein eingetragen.
 
 ### M1: Stand und Abweichungen
 
-Geprüft: 35 automatische Tests grün (`uv run pytest`), Code von Fable 5.2 gegengelesen.
+Geprüft: 38 automatische Tests grün (`uv run pytest`), Code von Fable 5.2 gegengelesen.
 Nicht geprüft, weil die Entwicklungsumgebung keinen Bildschirm hat: echte Reservierung der
 Tastenkürzel, Tray-Menü, echte Aufnahme, Zwischenablage, mehrere Bildschirme, HiDPI. Das
 deckt der Abnahmetest des Auftraggebers ab.
