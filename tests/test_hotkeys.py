@@ -1,0 +1,123 @@
+"""Hotkey parsing and the grab/event logic against a fake X display (no X server needed)."""
+import os
+from types import SimpleNamespace
+
+import pytest
+from Xlib import X, XK, error
+
+from screenshot import hotkeys_x11
+from screenshot.hotkeys_x11 import LOCK_VARIANTS, X11Hotkeys, parse
+
+CTRL_ALT = X.ControlMask | X.Mod1Mask
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Ctrl+Alt+R", (CTRL_ALT, XK.string_to_keysym("r"))),
+    ("ctrl + alt + r", (CTRL_ALT, XK.string_to_keysym("r"))),
+    ("Shift+Super+4", (X.ShiftMask | X.Mod4Mask, XK.string_to_keysym("4"))),
+    ("Print", (0, XK.string_to_keysym("Print"))),
+    ("Alt+f5", (X.Mod1Mask, XK.string_to_keysym("F5"))),
+])
+def test_parse(text, expected):
+    assert parse(text) == expected
+
+
+@pytest.mark.parametrize("text, reason", [
+    ("Ctrl+Hyper+R", "unknown modifier"),
+    ("Ctrl+Alt+Nope", "unknown key"),
+    ("Ctrl+Alt+", "unknown key"),
+    ("", "unknown key"),
+    ("R", "needs at least one modifier"),
+])
+def test_parse_invalid(text, reason):
+    with pytest.raises(ValueError, match=reason):
+        parse(text)
+
+
+class FakeDisplay:
+    """Stands in for Xlib.display.Display; `taken` holds grabs of 'another program'."""
+    taken = set()
+
+    def __init__(self):
+        self.r, self.w = os.pipe()
+        self.grabs, self.events = set(), []
+
+    def screen(self):
+        return SimpleNamespace(root=self)
+
+    def keysym_to_keycode(self, keysym):
+        return {XK.string_to_keysym("r"): 27, XK.string_to_keysym("f"): 41}.get(keysym, 0)
+
+    def grab_key(self, keycode, mods, _owner, _pm, _km, onerror=None):
+        if (keycode, mods) in self.taken:
+            onerror(error.BadAccess.__new__(error.BadAccess), None)
+        else:
+            self.grabs.add((keycode, mods))
+
+    def ungrab_key(self, keycode, mods):
+        self.grabs.discard((keycode, mods))
+
+    def sync(self):
+        pass
+
+    def fileno(self):
+        return self.r
+
+    def pending_events(self):
+        return len(self.events)
+
+    def next_event(self):
+        return self.events.pop(0)
+
+
+def key(kind, keycode, state):
+    return SimpleNamespace(type=kind, detail=keycode, state=state)
+
+
+@pytest.fixture
+def fake(monkeypatch):
+    monkeypatch.setattr(hotkeys_x11.display, "Display", FakeDisplay)
+    FakeDisplay.taken = set()
+
+
+def test_grab_all_lock_variants(qapp, fake):
+    hk = X11Hotkeys({"region": "Ctrl+Alt+R", "fullscreen": "Ctrl+Alt+F"})
+    assert hk.errors == []
+    assert hk._d.grabs == {(k, CTRL_ALT | lock) for k in (27, 41) for lock in LOCK_VARIANTS}
+
+
+def test_taken_combination_is_reported_and_released(qapp, fake):
+    FakeDisplay.taken = {(41, CTRL_ALT | X.Mod2Mask)}  # other program holds it with NumLock
+    hk = X11Hotkeys({"region": "Ctrl+Alt+R", "fullscreen": "Ctrl+Alt+F"})
+    assert hk.errors == ["Ctrl+Alt+F (fullscreen) is already used by another program"]
+    assert all(code == 27 for code, _ in hk._d.grabs)  # partial fullscreen grabs undone
+
+
+def test_invalid_and_unmapped_keys_are_reported(qapp, fake):
+    hk = X11Hotkeys({"region": "Ctrl+Bogus+R", "fullscreen": "Ctrl+Alt+Q"})
+    assert len(hk.errors) == 2
+    assert "not a valid shortcut" in hk.errors[0] and "not on this keyboard" in hk.errors[1]
+
+
+def test_fires_on_release_with_numlock_and_capslock(qapp, fake):
+    hk = X11Hotkeys({"region": "Ctrl+Alt+R"})
+    fired = []
+    hk.triggered.connect(fired.append)
+    hk._d.events = [key(X.KeyPress, 27, CTRL_ALT | X.Mod2Mask | X.LockMask | X.Button1Mask)]
+    hk._read()
+    assert fired == []  # the grab still holds the keyboard
+    hk._d.events = [key(X.KeyRelease, 27, X.Mod2Mask)]  # modifiers already let go
+    hk._read()
+    assert fired == ["region"]
+    hk._d.events = [key(X.KeyRelease, 27, CTRL_ALT)]  # release without press
+    hk._read()
+    assert fired == ["region"]
+
+
+def test_other_modifiers_do_not_fire(qapp, fake):
+    hk = X11Hotkeys({"region": "Ctrl+Alt+R"})
+    fired = []
+    hk.triggered.connect(fired.append)
+    hk._d.events = [key(X.KeyPress, 27, CTRL_ALT | X.ShiftMask), key(X.KeyRelease, 27, 0)]
+    hk._read()
+    assert fired == []

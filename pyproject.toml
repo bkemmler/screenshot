@@ -1,0 +1,20 @@
+[project]
+name = "screenshot"
+version = "0"  # placeholder required by uv; the app version lives in the file VERSION (F-53)
+description = "Snagit-like capture tool (Linux/X11 first)"
+requires-python = ">=3.11"
+dependencies = [
+    "PySide6-Essentials>=6.6",  # QtCore/Gui/Widgets only; the full PySide6 adds ~300 MB WebEngine
+    "python-xlib>=0.33; sys_platform == 'linux'",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.uv]
+# run from the source folder (python -m screenshot); PyInstaller packaging comes in M2
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
