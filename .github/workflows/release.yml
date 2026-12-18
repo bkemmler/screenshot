@@ -1,6 +1,7 @@
-# Builds one portable zip per platform with PyInstaller.
-# Tag push vX.Y.Z (must equal VERSION): zips are attached to a GitHub Release.
-# Manual run (Actions > release > Run workflow): zips are only kept as workflow artifacts.
+# Builds one portable file per platform with PyInstaller: a zip for macOS and Windows,
+# an AppImage for Linux (screenshot_vX.Y.Z_linux_amd64.AppImage, made with a pinned appimagetool).
+# Tag push vX.Y.Z (must equal VERSION): the three files are attached to a GitHub Release.
+# Manual run (Actions > release > Run workflow): they are only kept as workflow artifacts.
 name: release
 
 on:
@@ -32,7 +33,11 @@ jobs:
         run: |
           version="$(tr -d '[:space:]' < VERSION)"
           # not ZIP: Info-ZIP's zip reads $ZIP and $ZIPOPT as default options
-          echo "ZIP_NAME=screenshot_v${version}_${{ matrix.name }}.zip" >> "$GITHUB_ENV"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            echo "ZIP_NAME=screenshot_v${version}_linux_amd64.AppImage" >> "$GITHUB_ENV"
+          else
+            echo "ZIP_NAME=screenshot_v${version}_${{ matrix.name }}.zip" >> "$GITHUB_ENV"
+          fi
           if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v${version}" ]]; then
             echo "::error::tag $GITHUB_REF_NAME does not match VERSION $version"
             exit 1
@@ -48,10 +53,35 @@ jobs:
       - name: Smoke test of the frozen app
         run: uv run pytest -q -s tests/frozen_check.py
 
-      - name: Zip (Linux)
+      - name: AppImage (Linux)
         if: runner.os == 'Linux'
-        working-directory: dist
-        run: zip -qry "../$ZIP_NAME" screenshot  # -y keeps symlinks
+        env:
+          ARCH: x86_64
+          # pinned release, checksum = "digest" of the asset in the GitHub API for tag 1.9.1
+          TOOL_URL: https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+          TOOL_SHA256: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+        run: |
+          curl -fsSL -o appimagetool "$TOOL_URL"
+          echo "$TOOL_SHA256  appimagetool" | sha256sum -c -
+          chmod +x appimagetool
+          cp -a dist/screenshot AppDir
+          printf '%s\n' '#!/bin/sh' 'exec "$(dirname "$(readlink -f "$0")")/screenshot" "$@"' > AppDir/AppRun
+          chmod +x AppDir/AppRun
+          printf '%s\n' '[Desktop Entry]' Type=Application Name=screenshot 'Comment=Screen capture tool' \
+            Exec=screenshot Icon=screenshot Categories=Graphics\; Terminal=false > AppDir/screenshot.desktop
+          # the icon is drawn in code (app_icon): render it, no binary file in the repo
+          uv run python -c "from PySide6.QtWidgets import QApplication; from screenshot.app import app_icon; a = QApplication(['x', '-platform', 'offscreen']); assert app_icon().pixmap(64, 64).save('AppDir/screenshot.png')"
+          ln -s screenshot.png AppDir/.DirIcon
+          # runners do not guarantee FUSE
+          ./appimagetool --appimage-extract-and-run AppDir "$ZIP_NAME"
+      - name: Smoke test of the AppImage
+        if: runner.os == 'Linux'
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+          SCREENSHOT_EXE: ${{ github.workspace }}/${{ env.ZIP_NAME }}
+        run: |
+          uv run pytest -q -s tests/frozen_check.py -k starts
+          pkill -x screenshot || true  # the kill in the test hits the runtime, maybe not the extracted app
       - name: Zip (macOS)
         if: runner.os == 'macOS'
         # ditto keeps symlinks and the ad-hoc signature intact; a plain zip breaks the .app
@@ -84,6 +114,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           find zips -type f
-          test "$(find zips -name 'screenshot_v*.zip' | wc -l)" -eq 3  # all three platforms
-          gh release create "$GITHUB_REF_NAME" $(find zips -name 'screenshot_v*.zip') \
+          test "$(find zips -name 'screenshot_v*.zip' | wc -l)" -eq 2  # macOS, Windows
+          test "$(find zips -name 'screenshot_v*.AppImage' | wc -l)" -eq 1  # Linux
+          gh release create "$GITHUB_REF_NAME" $(find zips -name 'screenshot_v*.zip' -o -name 'screenshot_v*.AppImage') \
             --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes

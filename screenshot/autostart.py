@@ -2,7 +2,7 @@
 
 Linux: a .desktop file in the XDG autostart folder; macOS: a LaunchAgent plist in
 ~/Library/LaunchAgents; Windows: a value under HKCU\\...\\CurrentVersion\\Run. The entry
-holds the absolute path of the running portable program, so moving the folder breaks it:
+holds the absolute path of the running portable program (on Linux the AppImage file), so moving it breaks it:
 the settings dialog then reports an entry that points elsewhere, and saving rewrites it.
 """
 import os
@@ -18,8 +18,14 @@ RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 def program():
     """The executable an entry has to start, or None when running from source: an entry for
-    `python -m screenshot` would depend on the working folder and the venv, so it is not offered."""
-    return sys.executable if getattr(sys, "frozen", False) else None
+    `python -m screenshot` would depend on the working folder and the venv, so it is not offered.
+    In an AppImage sys.executable lies in a mount under /tmp that changes every start: the
+    AppImage runtime sets APPIMAGE to the file itself."""
+    if not getattr(sys, "frozen", False):
+        return None
+    if sys.platform == "linux" and os.environ.get("APPIMAGE"):
+        return os.environ["APPIMAGE"]
+    return sys.executable
 
 
 def problem(exe):

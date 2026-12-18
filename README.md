@@ -7,9 +7,9 @@ autostart and a log file, built for all three platforms by GitHub Actions.
 
 ## Download and start
 
-Each release has one zip per platform: `screenshot_vX.Y.Z_linux.zip`, `..._macos.zip`,
-`..._windows.zip`. Unpack it anywhere (no installation, no admin rights) and start the
-program. It runs as a tray icon (Windows: notification area, macOS: menu bar, no Dock icon).
+Each release has one file per platform: `screenshot_vX.Y.Z_linux_amd64.AppImage`,
+`screenshot_vX.Y.Z_macos.zip`, `screenshot_vX.Y.Z_windows.zip`. Put it anywhere (no
+installation, no admin rights; unpack the zips) and start the program. It runs as a tray icon (Windows: notification area, macOS: menu bar, no Dock icon).
 The builds are **not signed**, so each system asks once for confirmation.
 
 **Windows**
@@ -44,12 +44,22 @@ The builds are **not signed**, so each system asks once for confirmation.
 
 **Linux** (X11 only; under Wayland the program shows a message and exits)
 
+One file, x86-64 only. Put it anywhere, e.g. `~/apps/screenshot.AppImage`, then:
+
 ```bash
-unzip screenshot_vX.Y.Z_linux.zip
-./screenshot/screenshot
+chmod +x screenshot_vX.Y.Z_linux_amd64.AppImage
+./screenshot_vX.Y.Z_linux_amd64.AppImage
 ```
 
-The Linux build is made on Ubuntu 22.04 and needs glibc 2.35 or newer.
+An AppImage mounts itself with FUSE. If it does not start and mentions FUSE or
+`fusermount`, install FUSE (Debian 13: `sudo apt install libfuse2t64`, if that is not enough
+also `fuse3`), or start it without FUSE (it unpacks to `/tmp` on every start, slower):
+`./screenshot_vX.Y.Z_linux_amd64.AppImage --appimage-extract-and-run`.
+
+The AppImage brings no start-menu entry of its own; an installer (or AppImageLauncher) can
+create one, and `--appimage-extract .DirIcon` extracts the icon. Updating means replacing the
+file; keep the path and the autostart entry keeps working. The Linux build is made on
+Ubuntu 22.04 and needs glibc 2.35 or newer.
 
 ## Run from source
 
@@ -284,7 +294,8 @@ Platform notes:
   General > Login Items, which the dialog does not see.
 - **Windows:** Task Manager > Startup apps can disable the entry; the dialog does not see
   that either and still shows "on".
-- **Linux:** the desktop's own startup settings (e.g. Cinnamon "Startup Applications") show
+- **Linux:** the entry starts the AppImage file itself (not its temporary mount under
+  `/tmp`), so moving or renaming the file breaks it as above. The desktop's own startup settings (e.g. Cinnamon "Startup Applications") show
   the entry as "screenshot" and can disable it there.
 - **From source** (`uv run python -m screenshot`) the checkbox is disabled: an entry would
   depend on the project folder and its `.venv`. Use the built program, or create an entry by
@@ -363,7 +374,10 @@ When reporting a problem, send this file.
 
 GitHub Actions (`.github/workflows/release.yml`) builds on Ubuntu, macOS and Windows: tests,
 PyInstaller build (`screenshot.spec`, one folder; macOS a `.app`), a start test of the
-built program, then the zip.
+built program, then the zip (macOS, Windows) or, on Linux, an AppImage: the build folder
+plus `AppRun`, `screenshot.desktop` and the icon (rendered from `app_icon()` during the
+build), packed by appimagetool 1.9.1 (download pinned and checked by SHA-256), followed by a
+start test of the AppImage itself.
 
 - **Release:** set `VERSION`, commit, then tag and push. The tag must equal `v` + `VERSION`,
   otherwise the build fails.
@@ -373,8 +387,8 @@ built program, then the zip.
   git push origin v1.0.0
   ```
 
-  The zips appear under Releases.
-- **Test build without a release:** GitHub > Actions > release > Run workflow. The zips are
+  The two zips and the AppImage appear under Releases.
+- **Test build without a release:** GitHub > Actions > release > Run workflow. The files are
   attached to the workflow run as artifacts (kept 90 days at most).
 
 Local build (for the current platform only):

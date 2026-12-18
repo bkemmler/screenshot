@@ -17,6 +17,7 @@ DIST = Path(__file__).resolve().parent.parent / "dist"
 EXE = {"win32": DIST / "screenshot" / "screenshot.exe",
        "darwin": DIST / "screenshot.app" / "Contents" / "MacOS" / "screenshot"}.get(
            sys.platform, DIST / "screenshot" / "screenshot")
+EXE = Path(os.environ.get("SCREENSHOT_EXE") or EXE)  # CI: the start test against the finished AppImage
 
 
 def test_frozen_app_starts(tmp_path):

@@ -52,6 +52,20 @@ def test_mac_launch_agent(home):
     assert autostart.read("darwin") is None
 
 
+def test_program(monkeypatch):
+    monkeypatch.delattr(sys, "frozen", raising=False)
+    monkeypatch.setenv("APPIMAGE", "/home/u/apps/screenshot.AppImage")
+    assert autostart.program() is None  # from source: never, AppImage or not
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert autostart.program() == "/home/u/apps/screenshot.AppImage"  # not the /tmp mount
+    monkeypatch.delenv("APPIMAGE")
+    assert autostart.program() == sys.executable
+    monkeypatch.setenv("APPIMAGE", "/home/u/apps/screenshot.AppImage")
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert autostart.program() == sys.executable
+
+
 def test_problem():
     assert autostart.problem("/Applications/screenshot.app/Contents/MacOS/screenshot") is None
     assert "temporary copy" in autostart.problem("/private/var/folders/AppTranslocation/x/screenshot")
