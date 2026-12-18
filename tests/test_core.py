@@ -7,8 +7,8 @@ from pathlib import Path
 from PySide6 import QtCore, QtGui
 
 from screenshot import VERSION
-from screenshot.core import (MARK, RING, crop, default_settings, draw_mark, load_settings, logical_rect,
-                             make_steps_dir, save_png, save_settings, save_step, window_at)
+from screenshot.core import (MARK, PALETTE, RING, crop, default_settings, draw_mark, load_settings, logical_rect,
+                             make_steps_dir, save_png, save_settings, save_step, store_editor_settings, window_at)
 
 NOW = datetime(2026, 12, 18, 13, 5, 9)
 QRect, QPoint = QtCore.QRect, QtCore.QPoint
@@ -23,7 +23,7 @@ def pixmap(w, h, dpr=1.0):
 
 
 def test_version():
-    assert VERSION == "0.3.0"
+    assert VERSION == "0.4.0"
 
 
 def test_steps_dir_name_and_same_second(qapp, tmp_path):
@@ -211,6 +211,33 @@ def test_settings_bad_values_fall_back_one_by_one(qapp, tmp_path, caplog):
     assert s["capture_dir"] == default_settings()["capture_dir"]
     assert s["hotkeys"] == {**default_settings()["hotkeys"], "region": "Alt+X"}
     assert "capture_dir must be" in caplog.text and "fullscreen must be" in caplog.text
+
+
+def test_settings_editor_section(qapp, tmp_path, caplog):
+    s = default_settings()["editor"]
+    assert s["always_on_top"] is False and s["frame"] == {"colour": PALETTE[0], "size": 4}
+    assert s["text"] == {"colour": PALETTE[0], "size": 24}
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"editor": {"always_on_top": True, "arrow": {"colour": "#2FB344", "size": 8},
+                                           "frame": {"colour": "#123456", "size": 4}, "text": {"size": 5},
+                                           "number": [], }}), encoding="utf-8")
+    e = load_settings(path)["editor"]
+    assert e["always_on_top"] is True and e["arrow"] == {"colour": "#2fb344", "size": 8}
+    assert e["frame"] == s["frame"] and e["text"] == s["text"] and e["number"] == s["number"]
+    assert "editor.frame needs a colour from" in caplog.text and "editor.text needs" in caplog.text
+    path.write_text(json.dumps({"editor": {"always_on_top": "yes"}}), encoding="utf-8")
+    assert load_settings(path)["editor"] == s and "always_on_top must be true or false" in caplog.text
+
+
+def test_store_editor_settings_keeps_the_rest_and_broken_files(qapp, tmp_path, caplog):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"capture_dir": "~/x", "hotkeys": {"region": 5}}), encoding="utf-8")
+    store_editor_settings(path, {"always_on_top": True})
+    assert json.loads(path.read_text(encoding="utf-8")) == {"capture_dir": "~/x", "hotkeys": {"region": 5},
+                                                            "editor": {"always_on_top": True}}
+    path.write_text("{not json", encoding="utf-8")
+    store_editor_settings(path, {"always_on_top": True})
+    assert path.read_text(encoding="utf-8") == "{not json" and "could not store the editor settings" in caplog.text
 
 
 def test_settings_not_an_object(qapp, tmp_path):

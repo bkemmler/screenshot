@@ -49,17 +49,37 @@ def parse_hotkey(text, modifiers, keys):
     return mask, keys[key.upper()]
 
 
+# Editor styles (F-24): fixed palette; per tool three line widths or font sizes, in image pixels
+PALETTE = ["#e61e1e", "#ffd400", "#2fb344", "#1e6fe6", "#000000", "#ffffff"]  # red yellow green blue black white
+SIZES = {"frame": [2, 4, 8], "arrow": [2, 4, 8], "text": [16, 24, 36], "number": [16, 24, 36]}
+
+
 def default_settings():
     pictures = QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.StandardLocation.PicturesLocation)
     return {"capture_dir": str(Path(pictures) / "screenshot"),
             "hotkeys": {"region": "Ctrl+Alt+R", "window": "Ctrl+Alt+W",
                         "fullscreen": "Ctrl+Alt+F", "steps": "Ctrl+Alt+S"},
-            "steps": {"ring": True, "number": True}}  # click mark in step images (F-14)
+            "steps": {"ring": True, "number": True},  # click mark in step images (F-14)
+            "editor": {"always_on_top": False,  # F-27
+                       **{tool: {"colour": PALETTE[0], "size": sizes[1]} for tool, sizes in SIZES.items()}}}
 
 
 def save_settings(path, settings):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def store_editor_settings(path, editor):
+    """Write the `editor` section into the settings file and keep everything else as it is.
+    A file that cannot be read stays untouched: load_settings leaves it for the user to fix."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        if not isinstance(data, dict):
+            raise ValueError("the file does not contain a JSON object")
+        data["editor"] = editor
+        save_settings(path, data)
+    except (OSError, ValueError):
+        log.exception("could not store the editor settings in %s", path)
 
 
 def load_settings(path):
@@ -106,6 +126,24 @@ def load_settings(path):
             result["steps"][key] = value
         else:
             log.error("settings: steps.%s must be true or false, using %s", key, default)
+    editor = data.get("editor", {})
+    if not isinstance(editor, dict):
+        log.error("settings: editor must be an object, using defaults")
+        editor = {}
+    if isinstance(editor.get("always_on_top", False), bool):
+        result["editor"]["always_on_top"] = editor.get("always_on_top", False)
+    else:
+        log.error("settings: editor.always_on_top must be true or false, using false")
+    for tool, sizes in SIZES.items():
+        style = editor.get(tool, {})
+        default = settings["editor"][tool]
+        colour = style.get("colour", default["colour"]) if isinstance(style, dict) else None
+        size = style.get("size", default["size"]) if isinstance(style, dict) else None
+        if isinstance(colour, str) and colour.lower() in PALETTE and size in sizes and not isinstance(size, bool):
+            result["editor"][tool] = {"colour": colour.lower(), "size": size}
+        else:
+            log.error("settings: editor.%s needs a colour from %s and a size from %s, using %s",
+                      tool, PALETTE, sizes, default)
     return result
 
 

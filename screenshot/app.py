@@ -1,4 +1,4 @@
-"""Tray icon, capture flow, step recorder and preview window."""
+"""Tray icon, capture flow and step recorder."""
 import ctypes
 import os
 import platform
@@ -10,6 +10,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import VERSION, windowlist
+from .editor import Editor
 from .core import (config_dir, crop, draw_mark, load_settings, log, logical_rect, make_steps_dir, save_png,
                    save_step, setup_logging, window_at)
 
@@ -28,6 +29,7 @@ OVERLAY_FLAGS = (Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOn
 RED = QtGui.QColor(230, 30, 30)
 MENU_DELAY_MS = 400  # let the tray menu disappear before the screen is grabbed
 BORDER = 3  # width of the Steps frame around the region
+HIDE_DELAY_MS = 200  # let a hidden editor disappear from the screen before the grab (F-06)
 
 
 def native_scales():
@@ -307,8 +309,10 @@ class App(QtCore.QObject):
         self.selector = None  # open RegionSelector or ScreenPicker
         self.steps = None     # running StepsRecorder
         self.box = None
-        self.preview = QtWidgets.QLabel()
-        self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.editor = Editor(settings, settings_path, self.out)
+        self.editor.problem.connect(self.warn)
+        self.restore_editor = False  # the editor was hidden for a capture (F-06)
+        QtWidgets.QApplication.instance().aboutToQuit.connect(self.editor.leave)  # Quit saves like closing
 
         keys = settings["hotkeys"]
         menu = QtWidgets.QMenu()
@@ -364,6 +368,11 @@ class App(QtCore.QObject):
                 self.tray.showMessage("screenshot", "A step recording is running. Stop it first with "
                                       f"{self.settings['hotkeys']['steps']} or the tray menu.")
             return
+        if self.editor.isVisible():  # F-06: never in the image; hidden through a whole Steps recording
+            self.editor.hide()
+            self.restore_editor = True
+            QtCore.QTimer.singleShot(HIDE_DELAY_MS, lambda: self.capture(mode))
+            return
         screens = QtGui.QGuiApplication.screens()
         if mode == "fullscreen":  # F-03: the user clicks the screen to capture
             if len(screens) == 1:  # nothing to choose
@@ -377,6 +386,7 @@ class App(QtCore.QObject):
                 log.exception("could not list the windows")
                 self.tray.showMessage("screenshot", "Window capture failed. Details in the log.",
                                       QtWidgets.QSystemTrayIcon.MessageIcon.Warning)
+                self.editor_back()
                 return
             scales = native_scales()
             windows = [r for r in (logical_rect(n, scales) for n in native) if r is not None]
@@ -392,6 +402,7 @@ class App(QtCore.QObject):
         self.selector = None
         if pixmap is None:
             log.info("%s cancelled", mode)
+            self.editor_back()
         elif mode == "steps":
             self.start_steps(selector.screen_, selector.sel)
         else:
@@ -403,21 +414,37 @@ class App(QtCore.QObject):
         except Exception:
             log.exception("could not start the step recording in %s", self.out)
             self.warn(f"The step recording could not start.\n\nDetails: {self.settings_path.parent / 'screenshot.log'}")
+            self.editor_back()
             return
         self.steps.problem.connect(self.warn)
         self.steps_action.setText(f"Stop steps\t{self.settings['hotkeys']['steps']}")
 
+    def editor_back(self):
+        """A capture that was cancelled or failed brings back the editor it hid (F-06)."""
+        if self.restore_editor:
+            self.restore_editor = False
+            self.editor.present()
+
     def stop_steps(self):
         steps, self.steps = self.steps, None
         self.steps_action.setText(f"Steps\t{self.settings['hotkeys']['steps']}")
-        shot, path = steps.stop()
-        # shortcut: tray message and preview of the final image until the editor shows the recording (F-17, M4)
+        shot, _path = steps.stop()
         self.tray.showMessage("screenshot", f"{steps.n} step images in {steps.folder}")
-        self.show_preview(shot, f"{steps.folder.name} - {steps.n} images" if path else "not saved")
+        self.restore_editor = False
+        self.open_editor(self.editor.open_steps, steps.folder, shot)  # F-17: nothing into the clipboard
+
+    def open_editor(self, method, *args):
+        try:
+            method(*args)
+        except Exception:
+            log.exception("could not open the editor")
+            self.tray.showMessage("screenshot", "The editor could not open. Details in the log.",
+                                  QtWidgets.QSystemTrayIcon.MessageIcon.Warning)
 
     def deliver(self, pixmap, mode):
-        """Save (F-30), clipboard and preview. The latter two also run if saving fails,
+        """Save (F-30), clipboard, editor (F-05). Each step runs even if an earlier one fails,
         so the capture is not lost."""
+        self.restore_editor = False
         path = None
         try:
             path = save_png(pixmap, self.out, mode)
@@ -428,23 +455,13 @@ class App(QtCore.QObject):
             self.tray.showMessage("screenshot", f"Could not save the capture in {self.out}. "
                                   "It is in the clipboard. Details in the log.",
                                   QtWidgets.QSystemTrayIcon.MessageIcon.Warning)
-        QtGui.QGuiApplication.clipboard().setPixmap(pixmap)
-        self.show_preview(pixmap, path.name if path else "not saved")
-
-    def show_preview(self, pixmap, title):
-        # shortcut: plain preview window until the editor arrives in M4
-        dpr = pixmap.devicePixelRatio()
-        box = self.preview.screen().availableGeometry().size() * 0.7 * dpr  # device pixels
-        if pixmap.width() > box.width() or pixmap.height() > box.height():
-            pixmap = pixmap.scaled(box, Qt.AspectRatioMode.KeepAspectRatio,
-                                   Qt.TransformationMode.SmoothTransformation)
-            pixmap.setDevicePixelRatio(dpr)
-        self.preview.setPixmap(pixmap)
-        self.preview.setWindowTitle(f"screenshot - {title}")
-        self.preview.adjustSize()
-        self.preview.show()
-        self.preview.raise_()
-        self.preview.activateWindow()
+        try:
+            QtGui.QGuiApplication.clipboard().setPixmap(pixmap)  # the unedited original (F-05, F-25)
+        except Exception:
+            log.exception("could not put the %s capture into the clipboard", mode)
+            self.tray.showMessage("screenshot", "Could not put the capture into the clipboard. Details in the log.",
+                                  QtWidgets.QSystemTrayIcon.MessageIcon.Warning)
+        self.open_editor(self.editor.open_capture, path, pixmap)
 
 
 def mac_screen_capture_allowed():

@@ -1,10 +1,10 @@
 # screenshot
 
 Snagit-like capture tool for Linux (X11), macOS and Windows.
-**Status: milestone M3 (version 0.3.0):** tray icon, reserved global hotkeys, region, window
-and fullscreen capture, step recording (Steps), automatic saving, settings file and log,
-built for all three platforms by GitHub Actions. The editor and the settings dialog follow
-in later milestones.
+**Status: milestone M4 (version 0.4.0):** tray icon, reserved global hotkeys, region, window
+and fullscreen capture, step recording (Steps), automatic saving, the editor, settings file
+and log, built for all three platforms by GitHub Actions. The settings dialog follows in a
+later milestone.
 
 ## Download and start
 
@@ -109,7 +109,8 @@ YYYY-MM-DD_HH-MM-SS_steps/001.png, 002.png, ...
 ```
 
 A second capture within the same second gets `_2`, `_3`, ...; no file is ever overwritten
-or deleted. The image is also put on the clipboard and shown in a preview window. The mouse
+or deleted (the only exception is the editor's own `_edited.png`, see [Editor](#editor)).
+The unchanged image is also put on the clipboard and opened in the editor. The mouse
 pointer is not part of the image.
 
 Window capture details: the window is cut from the frozen screen image, so overlapping
@@ -129,8 +130,8 @@ Steps records a click-by-click sequence of one region:
    with a hollow red ring (the clicked element stays readable) and the step number in a
    badge beside it. Clicks outside the region, keys and scrolling make no image.
 3. Press `Ctrl+Alt+S` again or choose tray > Stop steps. A final image without a mark is
-   saved, a tray message names the folder, and a preview window shows the final image
-   (the editor with all steps follows in M4).
+   saved, a tray message names the folder, and the editor opens on the first image; page
+   through all steps with `< Prev` / `Next >` (see [Editor](#editor)).
 
 Each recording gets its own folder `YYYY-MM-DD_HH-MM-SS_steps/` in the capture folder with
 `001.png`, `002.png`, ... in click order; the last file is the final image. The images are
@@ -140,6 +141,63 @@ The frame lies outside the region: if the region touches a screen edge, that sid
 frame is not visible. Click detection uses `pynput` (X11: the RECORD extension; Windows: a
 low-level mouse hook; macOS: an event tap, which needs the permissions listed under
 [Download and start](#download-and-start)).
+
+## Editor
+
+The editor opens after every capture and after a Steps stop. There is only ever one editor
+window: a new capture replaces its content and brings it to the front. It keeps its size
+and position until the program ends.
+
+**Tools** (toolbar, or the key in brackets):
+
+| Tool | Use |
+|---|---|
+| Select (`V`, `Esc`) | Click or rubber-band to select annotations; drag to move; drag the small square handles of a frame, arrow or blur to resize; double-click a text to edit it. |
+| Frame (`R`) | Drag a rectangle outline. |
+| Arrow (`A`) | Drag from the tail to the tip. |
+| Text (`T`) | Click and type; click elsewhere to finish. An empty text is dropped. |
+| Number (`N`) | Click to place a numbered circle; the number is one higher than the highest present. |
+| Blur (`B`) | Drag over an area to pixelate it in 16 px blocks. The saved image contains only the blocks, the original pixels cannot be restored from it. |
+| Crop (`C`) | Drag the part to keep; the rest is greyed out on screen and left out when saving. |
+
+Colour (six fixed colours) and size (three line widths for Frame and Arrow, three font sizes
+for Text and Number) are chosen in the toolbar per tool and remembered. With annotations
+selected, the choice changes them instead. Blur and Crop have no style.
+
+**Other keys:**
+
+| Key | Action |
+|---|---|
+| `Ctrl+Z` / `Ctrl+Y` or `Ctrl+Shift+Z` | Undo / redo (everything: add, move, resize, style, delete, text, crop) |
+| `Delete`, `Backspace` | Delete the selected annotations |
+| `Ctrl+C` | Copy the edited image to the clipboard |
+| `Ctrl+S` | Save (enabled after a change) |
+| `Ctrl+Shift+S` | Save as PNG or JPG (quality 90) anywhere |
+| `PageUp` / `PageDown` | Previous / next step of a Steps recording |
+
+On macOS the platform keys apply (`Cmd` instead of `Ctrl`, `Cmd+Shift+Z` for redo).
+
+**Saving:** the capture file itself is never changed. As soon as an image has annotations,
+the editor writes `<capture>_edited.png` next to it (for Steps `001_edited.png` in the steps
+folder): when you click Save, and silently when you switch to another image (new capture,
+strip, paging) or close the editor or quit. Opening a capture again shows its `_edited.png`
+with the annotations merged into the image (they can no longer be moved); further changes
+overwrite the same `_edited.png`. An image without annotations gets no `_edited.png`. The
+file is written via a temporary file, so a failed save leaves the previous file intact. If a
+silent save fails, the editor stays on the image and shows the error; trying again leaves
+the image without saving. There is no project format.
+
+**Clipboard:** after a capture the clipboard holds the unchanged image until you press Copy.
+Steps images are never put on the clipboard.
+
+**Strip:** below the image the latest 20 captures of the capture folder (newest first;
+a Steps recording counts as one entry). Click one to open it.
+
+**Always on top:** toolbar toggle, off by default, remembered in the settings file.
+
+While a capture runs (selection overlay or the capture itself) and during a whole Steps
+recording, the editor is hidden so it is not part of the image; it comes back afterwards,
+also when you cancel the capture.
 
 ## Settings and log
 
@@ -166,6 +224,13 @@ an update:
   "steps": {
     "ring": true,
     "number": true
+  },
+  "editor": {
+    "always_on_top": false,
+    "frame": {"colour": "#e61e1e", "size": 4},
+    "arrow": {"colour": "#e61e1e", "size": 4},
+    "text": {"colour": "#e61e1e", "size": 24},
+    "number": {"colour": "#e61e1e", "size": 24}
   }
 }
 ```
@@ -173,8 +238,13 @@ an update:
 - `capture_dir`: absolute path, `~` is allowed.
 - `steps.ring` / `steps.number`: `true` or `false`; switch the click ring and the step
   number in Steps images on or off independently.
-- Entries missing from an older file (e.g. `window`, `steps` from version 0.2) use their
-  defaults; the file itself is not rewritten.
+- `editor`: written by the editor itself whenever you change a tool style or Always on
+  top (only this key is replaced, the rest of the file stays as it is). `colour` is one of
+  `#e61e1e`, `#ffd400`, `#2fb344`, `#1e6fe6`, `#000000`, `#ffffff`; `size` is a line width in
+  image pixels (`2`, `4`, `8`) for frame and arrow, a font size in image pixels (`16`, `24`,
+  `36`) for text and number.
+- Entries missing from an older file (e.g. `window`, `steps` from version 0.2, `editor`
+  from 0.3) use their defaults; the file itself is not rewritten at start.
 - Hotkeys: modifiers joined with `+`, then one key. Modifiers: `Ctrl`, `Alt`, `Shift`,
   `Super` (also `Win`, `Meta`; on macOS also `Cmd`, `Option`). Keys: a letter or digit
   (needs a modifier), `F1` to `F12`, `Space`; Windows also `F13` to `F24` and `Print`;
@@ -190,7 +260,7 @@ Qt and platform details, every screen with geometry and scale factor, every grab
 pixmap size, scale factor and a hint whether the image is blank, every capture with file
 name, the number of windows found for window capture, Steps start (region, folder) and
 stop (image count), every step with click position and how many milliseconds after the
-press the image was taken, all errors with the full traceback, including unhandled errors
+press the image was taken, every editor save with file name, all errors with the full traceback, including unhandled errors
 and Qt warnings.
 When reporting a problem, send this file.
 
@@ -204,8 +274,8 @@ built program, then the zip.
   otherwise the build fails.
 
   ```bash
-  git tag v0.3.0
-  git push origin v0.3.0
+  git tag v0.4.0
+  git push origin v0.4.0
   ```
 
   The zips appear under Releases.
@@ -235,7 +305,13 @@ The Linux build pulls in `evdev` (a dependency of `pynput`, unused by screenshot
   may show that change. If the tray menu is drawn by the panel rather than by screenshot
   and lies inside the region, choosing Stop steps there adds one image.
 - Quitting during a Steps recording keeps the images so far but writes no final image.
-- The preview window is a placeholder for the editor (M4).
+- Editor: line widths and font sizes are in image pixels, so on a HiDPI capture they look
+  thinner on screen than on a 100 % capture. Small images are shown at 100 %, never enlarged.
+  Text and Number are resized with the size list, not with handles; frames and blur areas
+  have handles on two opposite corners only.
+- Editor: blur uses fixed 16 px blocks; very large text (above about 40 px) may stay
+  guessable. Blur pixelates the captured image only; an annotation under a blur area is
+  hidden by it, not pixelated.
 - The tray icon is a generic system icon.
 
 ## Tests
@@ -250,7 +326,9 @@ three platforms, the X11 grab logic against a fake X display, the Windows and ma
 registration and event handling with faked system calls, the capture flow with
 simulated mouse and keyboard input, window hit-testing and the X11 window list against a
 fake display, native-to-logical coordinate mapping, the Steps folder, numbering, click
-mark and recording flow with a faked click listener. Real captures, the tray icon, real
+mark and recording flow with a faked click listener, and the editor (all tools driven with
+simulated mouse and keys, undo/redo, blur, crop, saving rules, Steps paging, strip, settings
+memory). Real captures, the tray icon, real
 hotkeys, the real window lists and real click listening are checked by hand.
 
 ## Prototype

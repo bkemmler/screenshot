@@ -27,7 +27,7 @@ def make_app(tmp_path, monkeypatch, errors=()):
     return app_module.App(settings, tmp_path / "settings.json")
 
 
-def test_fullscreen_saves_copies_and_previews(qapp, tmp_path, monkeypatch):
+def test_fullscreen_saves_copies_and_opens_the_editor(qapp, tmp_path, monkeypatch):
     a = make_app(tmp_path, monkeypatch)
     a.hotkeys.triggered.emit("fullscreen")
     files = list((tmp_path / "out").glob("*_fullscreen.png"))
@@ -35,7 +35,21 @@ def test_fullscreen_saves_copies_and_previews(qapp, tmp_path, monkeypatch):
     size = qapp.primaryScreen().geometry().size()
     assert QtGui.QImage(str(files[0])).size() == size
     assert QtGui.QGuiApplication.clipboard().image().size() == size
-    assert a.preview.isVisible() and files[0].name in a.preview.windowTitle()
+    assert a.editor.isVisible() and files[0].name in a.editor.windowTitle()
+    assert a.editor.entry == files[0] and a.editor.strip.count() == 1
+
+
+def test_visible_editor_is_hidden_before_the_capture(qapp, tmp_path, monkeypatch):
+    a = make_app(tmp_path, monkeypatch)
+    a.capture("fullscreen")
+    first = a.editor.entry
+    a.capture("region")
+    assert not a.editor.isVisible() and a.selector is None  # F-06: hidden first, selection a bit later
+    QtTest.QTest.qWait(app_module.HIDE_DELAY_MS + 100)
+    assert a.selector is not None and not a.editor.isVisible()
+    QtTest.QTest.keyClick(a.selector, Qt.Key.Key_Escape)
+    assert a.editor.isVisible() and a.editor.entry == first  # cancelled: the editor comes back unchanged
+    a.editor.hide()
 
 
 class FakeScreen:
@@ -155,7 +169,7 @@ def test_unwritable_capture_dir_still_copies(qapp, tmp_path, monkeypatch):
     QtGui.QGuiApplication.clipboard().clear()
     a.capture("fullscreen")
     assert not QtGui.QGuiApplication.clipboard().image().isNull()
-    assert "not saved" in a.preview.windowTitle()
+    assert "not saved" in a.editor.windowTitle() and a.editor.path is None
 
 
 def test_grab_logs_what_a_blank_capture_needs(qapp, caplog):
@@ -190,6 +204,7 @@ def test_window_click_captures_the_topmost_window_cut_to_the_screen(qapp, tmp_pa
     files = list((tmp_path / "out").glob("*_window.png"))
     assert a.selector is None and len(files) == 1
     assert QtGui.QImage(str(files[0])).size() == QtCore.QSize(30, 20)
+    a.editor.hide()  # otherwise the capture waits for the editor to disappear (F-06)
     a.capture("window")
     QtTest.QTest.mouseClick(a.selector.overlays[0], Qt.MouseButton.LeftButton, pos=QtCore.QPoint(60, 50))
     second = sorted((tmp_path / "out").glob("*_window*.png"))[-1]
@@ -293,7 +308,27 @@ def test_steps_records_clicks_inside_and_final_image(qapp, tmp_path, monkeypatch
     final = QtGui.QImage(str(folder / "003.png"))
     assert final.size() == QtCore.QSize(100, 60)
     assert not any(is_mark(final.pixelColor(x, y)) for x in range(100) for y in range(60))
-    assert a.preview.isVisible() and folder.name in a.preview.windowTitle()
+    assert a.editor.isVisible() and a.editor.entry == folder  # F-17: one entry, first image
+    assert a.editor.windowTitle().endswith(f"{folder.name} - 1 / 3") and a.editor.next_action.isVisible()
+
+
+def test_steps_hide_the_editor_and_leave_the_clipboard_alone(qapp, tmp_path, monkeypatch, fake_pynput):
+    a = make_app(tmp_path, monkeypatch)
+    a.capture("fullscreen")
+    QtGui.QGuiApplication.clipboard().setText("before")
+    a.capture("steps")
+    QtTest.QTest.qWait(app_module.HIDE_DELAY_MS + 100)
+    QtTest.QTest.mousePress(a.selector, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(10, 20))
+    QtTest.QTest.mouseRelease(a.selector, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(110, 80))
+    assert a.steps is not None and not a.editor.isVisible()  # F-06: hidden during the whole recording
+    a.steps.frame.hide()
+    FakeListener.last.on_click(50, 40, button("left"), True)
+    QtCore.QCoreApplication.processEvents()
+    assert not a.editor.isVisible()
+    a.capture("steps")
+    assert a.editor.isVisible() and a.editor.windowTitle().endswith("1 / 2")
+    assert QtGui.QGuiApplication.clipboard().text() == "before"  # F-17
+    a.editor.hide()
 
 
 def test_steps_mark_switched_off(qapp, tmp_path, monkeypatch, fake_pynput):

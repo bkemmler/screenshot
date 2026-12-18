@@ -1,0 +1,848 @@
+"""Editor window (F-05, F-17, F-20 to F-28, F-32 to F-36).
+
+Scene coordinates are image pixels. The background is the capture; annotations are items on
+top of it. Nothing but the rendered image is ever written (no project format, F-34).
+"""
+import math
+import re
+from pathlib import Path
+
+from PySide6 import QtCore, QtGui, QtWidgets
+
+from .core import PALETTE, SIZES, log, store_editor_settings
+
+Qt = QtCore.Qt
+# shortcut: fixed block size in image pixels; text much larger than ~40 px may stay guessable,
+# make the block depend on the blurred height if users blur big headings.
+BLOCK = 16
+STRIP_SIZE = 20  # latest captures in the strip (F-26)
+THUMB = QtCore.QSize(120, 72)
+CAPTURE_NAME = re.compile(r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_((region|window|fullscreen)(_\d+)?\.png|steps(_\d+)?)")
+TOOLS = [("select", "Select", "V"), ("frame", "Frame", "R"), ("arrow", "Arrow", "A"), ("text", "Text", "T"),
+         ("number", "Number", "N"), ("blur", "Blur", "B"), ("crop", "Crop", "C")]
+LIGHT = {"#ffd400", "#ffffff"}  # palette colours that need black digits on a number marker
+
+
+def edited_path(path):
+    """The one edited version of a capture (F-32): 2026-..._region.png -> 2026-..._region_edited.png."""
+    return path.with_name(f"{path.stem}_edited.png")
+
+
+def source_path(path):
+    """What the editor opens for a capture: its edited version if there is one (annotations
+    are then part of the image, F-34), otherwise the original."""
+    edited = edited_path(path)
+    return edited if edited.exists() else path
+
+
+def step_images(folder):
+    """001.png, 002.png ... of a Steps folder, without the edited versions."""
+    return sorted(p for p in folder.glob("*.png") if p.stem.isdigit())
+
+
+def latest_captures(folder, n=STRIP_SIZE):
+    """The newest `n` captures in `folder`, newest first: image files and Steps folders named
+    by screenshot. Names start with the time stamp, so name order is time order."""
+    try:
+        entries = [p for p in folder.iterdir()
+                   if CAPTURE_NAME.fullmatch(p.name) and p.is_dir() == p.name.split("_")[2].startswith("steps")]
+    except OSError:
+        return []
+    return sorted(entries, key=lambda p: p.name, reverse=True)[:n]
+
+
+def write_image(image, path):
+    """Write `image` as JPG (suffix .jpg/.jpeg) or PNG. QSaveFile replaces an existing file
+    only when the new one is complete, so a failed save never destroys the older version."""
+    jpg = path.suffix.lower() in (".jpg", ".jpeg")
+    f = QtCore.QSaveFile(str(path))
+    if not f.open(QtCore.QIODevice.OpenModeFlag.WriteOnly):
+        raise OSError(f"could not write {path}: {f.errorString()}")
+    if not image.save(f, "JPG" if jpg else "PNG", 90 if jpg else -1):
+        f.cancelWriting()
+        raise OSError(f"could not encode {path.name}")
+    if not f.commit():
+        raise OSError(f"could not write {path}: {f.errorString()}")
+
+
+def pixelate(image, rect, block=BLOCK):
+    """Coarse pixelation of the part `rect` (QRect, image pixels) of `image` (F-21): each block
+    becomes one average colour, so the text below cannot be recovered. Returns the pixelated
+    part and the rect it covers (`rect` cut to the image)."""
+    rect = rect.intersected(image.rect())
+    if rect.isEmpty():
+        return QtGui.QImage(), rect
+    small = image.copy(rect).scaled(math.ceil(rect.width() / block), math.ceil(rect.height() / block),
+                                    Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    big = small.scaled(small.width() * block, small.height() * block,
+                       Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.FastTransformation)
+    return big.copy(0, 0, rect.width(), rect.height()), rect
+
+
+class Command(QtGui.QUndoCommand):
+    """One undo step (F-23): `do` and `undo` are callables."""
+
+    def __init__(self, text, do, undo):
+        super().__init__(text)
+        self.do, self.undo_ = do, undo
+
+    def redo(self):
+        self.do()
+
+    def undo(self):
+        self.undo_()
+
+
+# Every annotation has `kind` and `state()` / `set_state()`; the state ends with colour and size.
+
+class Shape(QtWidgets.QGraphicsItem):
+    """Frame, arrow, blur (or the crop outline while dragging) from p1 to p2 in item
+    coordinates. Selected, it shows a handle at both points; dragging one resizes (F-22)."""
+
+    def __init__(self, editor, kind, p1, p2, colour=None, size=None):
+        super().__init__()
+        self.editor, self.kind, self.p1, self.p2, self.colour, self.size = editor, kind, p1, p2, colour, size
+        self.handle = None
+        self.setFlags(QtWidgets.QGraphicsItem.GraphicsItemFlag.ItemIsMovable
+                      | QtWidgets.QGraphicsItem.GraphicsItemFlag.ItemIsSelectable
+                      | QtWidgets.QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges)
+        self.setZValue(0 if kind == "blur" else 1)  # frames and arrows stay visible over a blur
+
+    def state(self):
+        return (self.pos(), QtCore.QPointF(self.p1), QtCore.QPointF(self.p2), self.colour, self.size)
+
+    def set_state(self, state):
+        self.prepareGeometryChange()
+        pos, self.p1, self.p2, self.colour, self.size = state
+        self.setPos(pos)
+        self.update()
+
+    def set_point(self, i, point):
+        self.prepareGeometryChange()
+        if i:
+            self.p2 = point
+        else:
+            self.p1 = point
+        self.update()
+
+    def rect(self):
+        return QtCore.QRectF(self.p1, self.p2).normalized()
+
+    def boundingRect(self):
+        pad = self.editor.handle_r * 2 + (self.size or 1) * 3 + 8
+        return self.rect().adjusted(-pad, -pad, pad, pad)
+
+    def shape(self):
+        path = QtGui.QPainterPath()
+        if self.kind == "arrow":
+            path.moveTo(self.p1)
+            path.lineTo(self.p2)
+        else:
+            path.addRect(self.rect())
+        if self.kind != "blur":  # frame and arrow are hit on their line only, with some tolerance
+            stroker = QtGui.QPainterPathStroker()
+            stroker.setWidth((self.size or 1) + 2 * self.editor.handle_r)
+            path = stroker.createStroke(path)
+        if self.isSelected():
+            r = self.editor.handle_r * 1.5
+            for p in (self.p1, self.p2):
+                path.addEllipse(p, r, r)
+        return path
+
+    def paint(self, p, _option, _widget=None):
+        if self.kind == "blur":
+            part, rect = pixelate(self.editor.image, self.mapRectToScene(self.rect()).toAlignedRect())
+            if not part.isNull():
+                p.drawImage(self.mapRectFromScene(QtCore.QRectF(rect)), part)
+        elif self.kind == "crop":
+            p.setPen(QtGui.QPen(Qt.GlobalColor.white, 0))
+            p.drawRect(self.rect())
+            p.setPen(QtGui.QPen(Qt.GlobalColor.black, 0, Qt.PenStyle.DashLine))
+            p.drawRect(self.rect())
+        else:
+            colour = QtGui.QColor(self.colour)
+            p.setPen(QtGui.QPen(colour, self.size, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap,
+                                Qt.PenJoinStyle.MiterJoin))
+            if self.kind == "frame":
+                p.drawRect(self.rect())
+            else:
+                self.paint_arrow(p, colour)
+        if self.isSelected():
+            if self.kind == "blur":
+                p.setPen(QtGui.QPen(Qt.GlobalColor.black, 0, Qt.PenStyle.DashLine))
+                p.drawRect(self.rect())
+            p.setPen(QtGui.QPen(Qt.GlobalColor.black, 0))
+            p.setBrush(Qt.GlobalColor.white)
+            for point in (self.p1, self.p2):
+                p.drawEllipse(point, self.editor.handle_r, self.editor.handle_r)
+
+    def paint_arrow(self, p, colour):
+        line = QtCore.QLineF(self.p1, self.p2)
+        if line.length() == 0:
+            return
+        head = min(self.size * 3 + 8, line.length())
+        unit = line.unitVector()
+        d = QtCore.QPointF(unit.dx(), unit.dy())
+        n = QtCore.QPointF(-d.y(), d.x()) * head / 2
+        base = self.p2 - d * head
+        p.drawLine(QtCore.QLineF(self.p1, base))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(colour)
+        p.drawPolygon(QtGui.QPolygonF([self.p2, base + n, base - n]))
+
+    def itemChange(self, change, value):
+        if change == QtWidgets.QGraphicsItem.GraphicsItemChange.ItemPositionChange:
+            return QtCore.QPointF(round(value.x()), round(value.y()))  # whole pixels: blur blocks stay exact
+        return super().itemChange(change, value)
+
+    def mousePressEvent(self, e):
+        if self.isSelected() and e.button() == Qt.MouseButton.LeftButton:
+            for i, point in enumerate((self.p1, self.p2)):
+                if QtCore.QLineF(point, e.pos()).length() <= self.editor.handle_r * 1.5:
+                    self.handle = i
+                    e.accept()
+                    return
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        if self.handle is None:
+            super().mouseMoveEvent(e)
+        else:
+            self.set_point(self.handle, self.mapFromScene(self.editor.clamp(e.scenePos())))
+
+    def mouseReleaseEvent(self, e):
+        self.handle = None
+        super().mouseReleaseEvent(e)
+
+
+class Number(QtWidgets.QGraphicsItem):
+    """Numbered marker (F-20): a filled circle with the number, centred on its position."""
+    kind = "number"
+
+    def __init__(self, n, pos, colour, size):
+        super().__init__()
+        self.n, self.colour, self.size = n, colour, size
+        self.setPos(pos)
+        self.setFlags(QtWidgets.QGraphicsItem.GraphicsItemFlag.ItemIsMovable
+                      | QtWidgets.QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
+        self.setZValue(1)
+
+    def state(self):
+        return (self.pos(), self.n, self.colour, self.size)
+
+    def set_state(self, state):
+        self.prepareGeometryChange()
+        pos, self.n, self.colour, self.size = state
+        self.setPos(pos)
+        self.update()
+
+    def boundingRect(self):
+        r = self.size * 0.85 + 2
+        return QtCore.QRectF(-r, -r, 2 * r, 2 * r)
+
+    def paint(self, p, _option, _widget=None):
+        r = self.size * 0.85
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        p.setPen(QtGui.QPen(Qt.GlobalColor.black if self.colour == "#ffffff" else Qt.GlobalColor.white, 2))
+        p.setBrush(QtGui.QColor(self.colour))
+        p.drawEllipse(QtCore.QPointF(0, 0), r, r)
+        font = p.font()
+        font.setBold(True)
+        font.setPixelSize(self.size)
+        p.setFont(font)
+        p.setPen(Qt.GlobalColor.black if self.colour in LIGHT else Qt.GlobalColor.white)
+        p.drawText(QtCore.QRectF(-r, -r, 2 * r, 2 * r), Qt.AlignmentFlag.AlignCenter, str(self.n))
+        if self.isSelected():
+            p.setPen(QtGui.QPen(Qt.GlobalColor.black, 0, Qt.PenStyle.DashLine))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRect(self.boundingRect())
+
+
+class Text(QtWidgets.QGraphicsTextItem):
+    """Caption (F-20). Double-click edits it again; editing ends when it loses the focus."""
+    kind = "text"
+
+    def __init__(self, editor, pos, colour, size, text=""):
+        super().__init__(text)
+        self.editor, self.colour, self.size = editor, colour, size
+        self.new = True  # not on the undo stack yet
+        self.before = None  # state when editing started; None while not editing
+        self.setPos(pos)
+        self.setFlags(QtWidgets.QGraphicsItem.GraphicsItemFlag.ItemIsMovable
+                      | QtWidgets.QGraphicsItem.GraphicsItemFlag.ItemIsSelectable)
+        self.setZValue(1)
+        self.apply()
+
+    def apply(self):
+        self.setDefaultTextColor(QtGui.QColor(self.colour))
+        font = self.font()
+        font.setBold(True)
+        font.setPixelSize(self.size)
+        self.setFont(font)
+
+    def state(self):
+        return (self.pos(), self.toPlainText(), self.colour, self.size)
+
+    def set_state(self, state):
+        pos, text, self.colour, self.size = state
+        self.setPos(pos)
+        if text != self.toPlainText():
+            self.setPlainText(text)
+        self.apply()
+
+    def edit(self):
+        self.before = self.state()
+        self.setTextInteractionFlags(Qt.TextInteractionFlag.TextEditorInteraction)
+        self.setFocus()
+
+    def finish(self):
+        if self.before is None:
+            return
+        before, self.before = self.before, None
+        self.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+        cursor = self.textCursor()
+        cursor.clearSelection()
+        self.setTextCursor(cursor)
+        self.editor.text_done(self, before)
+
+    def focusOutEvent(self, e):
+        super().focusOutEvent(e)
+        if e.reason() != Qt.FocusReason.ActiveWindowFocusReason:  # switching windows keeps editing
+            self.finish()
+
+    def mouseDoubleClickEvent(self, e):
+        if self.before is None:
+            self.edit()
+        super().mouseDoubleClickEvent(e)
+
+
+class View(QtWidgets.QGraphicsView):
+    """Shows the scene fitted into the window; turns drags and clicks into annotations."""
+
+    def __init__(self, editor):
+        super().__init__(editor.scene)
+        self.editor = editor
+        self.temp = None    # shape being dragged out
+        self.before = None  # states of the selected items when a move or resize started
+        self.setRenderHints(QtGui.QPainter.RenderHint.Antialiasing | QtGui.QPainter.RenderHint.SmoothPixmapTransform)
+        self.setBackgroundBrush(QtGui.QColor(90, 90, 90))
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.editor.fit()
+
+    def drawForeground(self, p, rect):
+        path = QtGui.QPainterPath()  # grey out everything outside the crop
+        path.addRect(rect)
+        path.addRect(self.editor.crop)
+        p.fillPath(path, self.backgroundBrush())
+
+    def mousePressEvent(self, e):
+        ed = self.editor
+        tool = ed.tool
+        hit = self.itemAt(e.position().toPoint())
+        on_annotation = hit is not None and hit is not ed.background
+        if e.button() == Qt.MouseButton.LeftButton and tool != "select" and (tool == "crop" or not on_annotation):
+            ed.commit()
+            self.scene().clearSelection()
+            pos = ed.clamp(self.mapToScene(e.position().toPoint()))
+            pos = QtCore.QPointF(round(pos.x()), round(pos.y()))
+            style = ed.styles.get(tool, {})
+            if tool == "number":
+                item = Number(ed.next_number(), pos, style["colour"], style["size"])
+                ed.add_items("Number", [item])
+                item.setSelected(True)
+            elif tool == "text":
+                item = Text(ed, pos, style["colour"], style["size"])
+                self.scene().addItem(item)
+                item.setSelected(True)
+                item.edit()
+            else:
+                self.temp = Shape(ed, tool, pos, pos, style.get("colour"), style.get("size"))
+                self.scene().addItem(self.temp)
+            return
+        super().mousePressEvent(e)
+        self.before = {i: i.state() for i in self.scene().selectedItems()}
+
+    def mouseMoveEvent(self, e):
+        if self.temp is None:
+            super().mouseMoveEvent(e)
+        else:
+            self.temp.set_point(1, self.editor.clamp(self.mapToScene(e.position().toPoint())))
+
+    def mouseReleaseEvent(self, e):
+        if self.temp is None:
+            super().mouseReleaseEvent(e)
+            if self.before:
+                self.editor.push_change("Move", self.before)
+            self.before = None
+            return
+        self.mouseMoveEvent(e)  # the release point is the final corner
+        shape, self.temp = self.temp, None
+        self.scene().removeItem(shape)
+        r = shape.rect()
+        if (QtCore.QLineF(shape.p1, shape.p2).length() < 4 if shape.kind == "arrow"
+                else r.width() < 4 or r.height() < 4):
+            return  # a click, not a drag
+        if shape.kind == "crop":
+            self.editor.crop_to(r)
+        else:
+            self.editor.add_items(shape.kind.capitalize(), [shape])
+            shape.setSelected(True)
+
+
+class Editor(QtWidgets.QMainWindow):
+    """The one editor window (F-05). Shows one entry at a time: a capture, or a Steps recording
+    whose images the user pages through (F-17). Signal `problem` carries user-readable errors."""
+    problem = QtCore.Signal(str)
+
+    def __init__(self, settings, settings_path, out):
+        super().__init__()
+        self.settings_path, self.out = settings_path, out
+        self.styles = settings["editor"]  # remembered styles and always_on_top, stored on change
+        self.stack = QtGui.QUndoStack(self)
+        self.scene = QtWidgets.QGraphicsScene(self)
+        self.image = QtGui.QImage()
+        self.crop = QtCore.QRectF()
+        self.background = None
+        self.handle_r = 5.0
+        self.entry = None     # capture file or Steps folder shown
+        self.pages = []       # image paths of the entry; [None] for a capture that could not be saved
+        self.page = 0
+        self.fallback = None  # pixmap of a capture that could not be saved
+        self.path = None      # original of the image shown
+        self.warned = False   # a failed silent save was reported for this image
+        self.thumbs = {}
+        self.tool = "select"
+        self.view = View(self)
+
+        bar = self.addToolBar("Tools")
+        bar.setMovable(False)
+        group = QtGui.QActionGroup(self)
+        self.tool_actions = {}
+        for name, label, key in TOOLS:
+            act = group.addAction(label)
+            act.setCheckable(True)
+            act.setShortcut(key)
+            act.setToolTip(f"{label} ({key})")
+            act.triggered.connect(lambda _=False, n=name: self.set_tool(n))
+            bar.addAction(act)
+            self.tool_actions[name] = act
+        self.colour_box = QtWidgets.QComboBox()
+        self.colour_box.setToolTip("Colour")
+        for colour in PALETTE:
+            swatch = QtGui.QPixmap(16, 16)
+            swatch.fill(QtGui.QColor(colour))
+            self.colour_box.addItem(QtGui.QIcon(swatch), "")
+        self.colour_box.activated.connect(lambda i: self.style_changed(colour=PALETTE[i]))
+        self.size_box = QtWidgets.QComboBox()
+        self.size_box.setToolTip("Line width or font size")
+        self.size_box.addItems(["", "", ""])
+        self.size_box.activated.connect(lambda i: self.style_changed(size=i))
+        bar.addWidget(self.colour_box)
+        bar.addWidget(self.size_box)
+        bar.addSeparator()
+        undo = self.stack.createUndoAction(self, "Undo")
+        undo.setShortcuts(QtGui.QKeySequence.StandardKey.Undo)
+        redo = self.stack.createRedoAction(self, "Redo")
+        redo.setShortcuts(QtGui.QKeySequence.StandardKey.Redo)
+        bar.addActions([undo, redo])
+        self.add_action(bar, "Delete", self.delete, [QtGui.QKeySequence.StandardKey.Delete, Qt.Key.Key_Backspace])
+        bar.addSeparator()
+        self.add_action(bar, "Copy", self.copy, QtGui.QKeySequence.StandardKey.Copy)
+        self.save_action = self.add_action(bar, "Save", self.save_clicked, QtGui.QKeySequence.StandardKey.Save)
+        self.save_action.setEnabled(False)
+        self.stack.cleanChanged.connect(self.save_action.setDisabled)
+        self.add_action(bar, "Save as", self.save_as, QtGui.QKeySequence("Ctrl+Shift+S"))
+        bar.addSeparator()
+        self.prev_action = self.add_action(bar, "< Prev", lambda: self.go(-1), Qt.Key.Key_PageUp)
+        self.page_label = QtWidgets.QLabel()
+        self.page_label_action = bar.addWidget(self.page_label)
+        self.next_action = self.add_action(bar, "Next >", lambda: self.go(1), Qt.Key.Key_PageDown)
+        bar.addSeparator()
+        self.top_action = self.add_action(bar, "Always on top", self.set_on_top)
+        self.top_action.setCheckable(True)
+        self.top_action.setChecked(self.styles["always_on_top"])
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, self.styles["always_on_top"])
+        escape = QtGui.QAction(self)
+        escape.setShortcut(Qt.Key.Key_Escape)
+        escape.triggered.connect(lambda: self.set_tool("select"))
+        self.addAction(escape)
+
+        self.strip = QtWidgets.QListWidget()
+        self.strip.setViewMode(QtWidgets.QListView.ViewMode.IconMode)
+        self.strip.setFlow(QtWidgets.QListView.Flow.LeftToRight)
+        self.strip.setWrapping(False)
+        self.strip.setMovement(QtWidgets.QListView.Movement.Static)
+        self.strip.setIconSize(THUMB)
+        self.strip.setFixedHeight(THUMB.height() + 48)
+        self.strip.itemClicked.connect(lambda item: self.open_entry(Path(item.data(Qt.ItemDataRole.UserRole))))
+        central = QtWidgets.QWidget()
+        box = QtWidgets.QVBoxLayout(central)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.addWidget(self.view)
+        box.addWidget(self.strip)
+        self.setCentralWidget(central)
+        self.set_tool("select")
+        self.show_paging()
+        screen = QtGui.QGuiApplication.primaryScreen().availableGeometry()
+        self.resize(screen.width() * 7 // 10, screen.height() * 7 // 10)  # only once: kept until the program ends (F-28)
+
+    def add_action(self, bar, label, slot, keys=None):
+        act = bar.addAction(label)
+        act.triggered.connect(lambda: slot(act.isChecked()) if act.isCheckable() else slot())
+        if keys is not None:
+            keys = keys if isinstance(keys, list) else [keys]
+            act.setShortcuts([k if isinstance(k, QtGui.QKeySequence) else QtGui.QKeySequence(k) for k in keys])
+            act.setToolTip(f"{label} ({act.shortcut().toString(QtGui.QKeySequence.SequenceFormat.NativeText)})")
+        return act
+
+    # --- entries and pages ------------------------------------------------------------------
+
+    def open_capture(self, path, pixmap):
+        """Show a capture (F-05): its file `path`, or `pixmap` if it could not be saved (path None)."""
+        if self.leave():
+            self.show_entry(path, [path], pixmap)
+        else:
+            self.present()  # it may be hidden for the capture; the unsaved image must stay reachable
+
+    def open_steps(self, folder, final=None):
+        """Show a Steps recording as one entry, at its first image (F-17). `final` stands in if no image was saved."""
+        images = step_images(folder)
+        if not images and final is None:
+            log.error("editor: no step images in %s", folder)
+            self.problem.emit(f"There are no step images in {folder}.")
+            return
+        if self.leave():
+            self.show_entry(folder, images or [None], final)
+        else:
+            self.present()
+
+    def open_entry(self, path):
+        """A click in the strip (F-26)."""
+        if path == self.entry:
+            return
+        if path.is_dir():
+            self.open_steps(path)
+        else:
+            self.open_capture(path, None)
+
+    def show_entry(self, entry, pages, fallback):
+        old = (self.entry, self.pages, self.fallback)
+        self.entry, self.pages, self.fallback = entry, pages, fallback
+        if not self.show_page(0):
+            self.entry, self.pages, self.fallback = old
+            return
+        self.refresh_strip()
+        self.present()
+
+    def go(self, step):
+        """Page through a Steps recording."""
+        i = self.page + step
+        if 0 <= i < len(self.pages) and self.leave():
+            self.show_page(i)
+
+    def show_page(self, i):
+        if not self.load(self.pages[i], self.fallback):
+            return False
+        self.page = i
+        name = self.entry.name if self.entry else "not saved"
+        if len(self.pages) > 1:
+            name += f" - {i + 1} / {len(self.pages)}"
+        self.setWindowTitle(f"screenshot - {name}")
+        self.show_paging()
+        return True
+
+    def show_paging(self):
+        steps = len(self.pages) > 1
+        for act in (self.prev_action, self.page_label_action, self.next_action):
+            act.setVisible(steps)
+        self.prev_action.setEnabled(self.page > 0)
+        self.next_action.setEnabled(self.page < len(self.pages) - 1)
+        self.page_label.setText(f"{self.page + 1} / {len(self.pages)}")
+
+    def load(self, path, pixmap=None):
+        """Show the capture `path` (its edited version if there is one) or `pixmap`."""
+        if path is None:
+            image = pixmap.toImage()
+            source = "unsaved capture"
+        else:
+            source = source_path(path)
+            image = QtGui.QImage(str(source))
+            if image.isNull():
+                log.error("editor: could not read %s", source)
+                self.problem.emit(f"Could not open {source}.")
+                return False
+        image.setDevicePixelRatio(1)  # scene units are image pixels
+        self.stack.clear()
+        self.scene.clear()
+        self.path, self.image, self.warned = path, image, False
+        self.handle_r = max(5.0, max(image.width(), image.height()) / 200)  # about 6 to 8 screen pixels when fitted
+        self.background = self.scene.addPixmap(QtGui.QPixmap.fromImage(image))
+        self.background.setZValue(-1)
+        self.crop = QtCore.QRectF(image.rect())
+        self.scene.setSceneRect(self.crop)
+        self.fit()
+        log.info("editor: opened %s (%dx%d)", source, image.width(), image.height())
+        return True
+
+    def present(self):
+        """Show the window in front with the focus; size and position stay as they are (F-28)."""
+        if self.isMinimized():
+            self.showNormal()
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def fit(self):
+        """Fit the image into the window; small images stay at 100 %."""
+        if self.crop.isEmpty():
+            return
+        self.view.setSceneRect(self.crop)
+        self.view.fitInView(self.crop, Qt.AspectRatioMode.KeepAspectRatio)
+        if self.view.transform().m11() > 1:
+            self.view.resetTransform()
+
+    # --- strip (F-26) -----------------------------------------------------------------------
+
+    def refresh_strip(self):
+        self.strip.clear()
+        thumbs = {}
+        for path in latest_captures(self.out):
+            icon = self.thumb(path, thumbs)
+            label = path.name[11:19].replace("-", ":") + " " + path.name[20:].removesuffix(".png")
+            item = QtWidgets.QListWidgetItem(icon, label)
+            item.setData(Qt.ItemDataRole.UserRole, str(path))
+            item.setToolTip(path.name)
+            self.strip.addItem(item)
+            if path == self.entry:
+                self.strip.setCurrentItem(item)
+        self.thumbs = thumbs  # keep only what is still shown
+
+    def thumb(self, path, thumbs):
+        first = (step_images(path) if path.is_dir() else [path])[:1]
+        if not first:
+            return QtGui.QIcon()
+        source = source_path(first[0])
+        try:
+            key = (source, source.stat().st_mtime_ns)
+        except OSError:
+            return QtGui.QIcon()
+        if key not in self.thumbs:
+            image = QtGui.QImage(str(source))
+            self.thumbs[key] = QtGui.QIcon() if image.isNull() else QtGui.QIcon(QtGui.QPixmap.fromImage(
+                image.scaled(THUMB, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)))
+        thumbs[key] = self.thumbs[key]
+        return thumbs[key]
+
+    # --- tools and styles (F-20, F-24) -------------------------------------------------------
+
+    def set_tool(self, name):
+        self.commit()
+        self.tool = name
+        self.tool_actions[name].setChecked(True)
+        self.view.setDragMode(QtWidgets.QGraphicsView.DragMode.RubberBandDrag if name == "select"
+                              else QtWidgets.QGraphicsView.DragMode.NoDrag)
+        self.view.viewport().setCursor(Qt.CursorShape.ArrowCursor if name == "select" else Qt.CursorShape.CrossCursor)
+        if name == "select":
+            self.scene.clearSelection()
+        styled = name in SIZES or name == "select"
+        self.colour_box.setEnabled(styled)
+        self.size_box.setEnabled(styled)
+        if name in SIZES:
+            unit = "px font" if name in ("text", "number") else "px line"
+            for i, size in enumerate(SIZES[name]):
+                self.size_box.setItemText(i, f"{size} {unit}")
+            self.colour_box.setCurrentIndex(PALETTE.index(self.styles[name]["colour"]))
+            self.size_box.setCurrentIndex(SIZES[name].index(self.styles[name]["size"]))
+        elif name == "select":  # applies to the selected annotations, each with its own sizes
+            for i, label in enumerate(("Small", "Medium", "Large")):
+                self.size_box.setItemText(i, label)
+
+    def style_changed(self, colour=None, size=None):
+        """A colour or size choice: remembered for the current tool, applied to the selection."""
+        self.commit()
+        if self.tool in SIZES:
+            style = self.styles[self.tool]
+            style["colour"] = colour or style["colour"]
+            style["size"] = SIZES[self.tool][size] if size is not None else style["size"]
+            store_editor_settings(self.settings_path, self.styles)
+        items = [i for i in self.scene.selectedItems() if i.kind in SIZES]
+        before = {i: i.state() for i in items}
+        for i in items:
+            *rest, old_colour, old_size = i.state()
+            i.set_state((*rest, colour or old_colour, SIZES[i.kind][size] if size is not None else old_size))
+        self.push_change("Style", before)
+
+    def set_on_top(self, on):
+        """F-27: remembered in the settings file."""
+        self.styles["always_on_top"] = on
+        store_editor_settings(self.settings_path, self.styles)
+        visible = self.isVisible()
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, on)  # hides the window
+        if visible:
+            self.show()
+        log.info("editor: always on top %s", on)
+
+    def clamp(self, p):
+        c = self.crop
+        return QtCore.QPointF(min(max(p.x(), c.left()), c.right()), min(max(p.y(), c.top()), c.bottom()))
+
+    def next_number(self):
+        return 1 + max((i.n for i in self.scene.items() if isinstance(i, Number)), default=0)
+
+    # --- editing steps (F-22, F-23) --------------------------------------------------------
+
+    def put(self, items, present):
+        for i in items:
+            if present and i.scene() is None:
+                self.scene.addItem(i)
+            elif not present and i.scene() is not None:
+                self.scene.removeItem(i)  # the undo command keeps the item alive
+
+    def add_items(self, text, items):
+        self.stack.push(Command(text, lambda: self.put(items, True), lambda: self.put(items, False)))
+
+    def remove_items(self, items):
+        self.stack.push(Command("Delete", lambda: self.put(items, False), lambda: self.put(items, True)))
+
+    def push_change(self, text, before):
+        """Record changes already made to the items in `before` (item -> old state)."""
+        after = {i: i.state() for i in before}
+        if after == before:
+            return
+        self.stack.push(Command(text, lambda: [i.set_state(s) for i, s in after.items()],
+                                lambda: [i.set_state(s) for i, s in before.items()]))
+
+    def delete(self):
+        self.commit()
+        items = self.scene.selectedItems()
+        if items:
+            self.remove_items(items)
+
+    def text_done(self, item, before):
+        if not item.toPlainText().strip():  # an empty caption is no annotation
+            if item.new:
+                self.scene.removeItem(item)
+            else:
+                item.set_state(before)
+                self.remove_items([item])
+        elif item.new:
+            item.new = False
+            self.add_items("Text", [item])
+        else:
+            self.push_change("Edit text", {item: before})
+
+    def commit(self):
+        """End text editing, so that the caption is on the undo stack and in the image."""
+        for i in self.scene.items():
+            if isinstance(i, Text):
+                i.finish()
+
+    def crop_to(self, rect):
+        old = QtCore.QRectF(self.crop)
+        new = QtCore.QRectF(rect.intersected(old).toAlignedRect())
+        if new.isEmpty() or new == old:
+            return
+        self.stack.push(Command("Crop", lambda: self.set_crop(new), lambda: self.set_crop(old)))
+        self.set_tool("select")
+
+    def set_crop(self, rect):
+        self.crop = QtCore.QRectF(rect)
+        self.scene.setSceneRect(self.crop)
+        self.fit()
+        self.view.viewport().update()
+
+    # --- output (F-25, F-32, F-33, F-36) ----------------------------------------------------
+
+    def render(self):
+        """The image as it is saved: capture and annotations, cut to the crop, at 1:1."""
+        self.commit()
+        selected = self.scene.selectedItems()
+        self.scene.clearSelection()  # no handles in the image
+        rect = self.crop.toAlignedRect()
+        image = QtGui.QImage(rect.size(), QtGui.QImage.Format.Format_RGB32)
+        image.fill(Qt.GlobalColor.white)
+        p = QtGui.QPainter(image)
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        self.scene.render(p, QtCore.QRectF(image.rect()), QtCore.QRectF(rect))
+        p.end()
+        for i in selected:
+            i.setSelected(True)
+        return image
+
+    def save(self):
+        """Write the edited image next to the original as ..._edited.png, replacing an older
+        one (F-32). Raises OSError."""
+        if self.path is None:
+            raise OSError("the capture itself could not be saved, so there is no file to save it next to")
+        target = edited_path(self.path)
+        write_image(self.render(), target)
+        self.stack.setClean()
+        log.info("editor: saved %s", target)
+        self.statusBar().showMessage(f"Saved {target.name}", 5000)
+        return target
+
+    def save_clicked(self):
+        if self.path is None:
+            self.save_as()
+            return
+        try:
+            self.save()
+        except OSError as err:
+            log.exception("editor: could not save the edited image of %s", self.path)
+            self.problem.emit(f"Could not save the edited image: {err}\n\nDetails in the log.")
+
+    def save_as(self):
+        """Save a variant as PNG or JPG anywhere (F-33); the ..._edited.png is not affected."""
+        self.commit()
+        start = edited_path(self.path) if self.path else self.out / "edited.png"
+        name, chosen = QtWidgets.QFileDialog.getSaveFileName(self, "Save as", str(start),
+                                                             "PNG image (*.png);;JPG image (*.jpg *.jpeg)")
+        if not name:
+            return
+        path = Path(name)
+        if path.suffix.lower() not in (".png", ".jpg", ".jpeg"):
+            path = path.with_name(path.name + (".jpg" if chosen.startswith("JPG") else ".png"))
+        try:
+            write_image(self.render(), path)
+        except OSError as err:
+            log.exception("editor: could not save as %s", path)
+            self.problem.emit(f"Could not save {path}: {err}\n\nDetails in the log.")
+            return
+        log.info("editor: saved as %s", path)
+        self.statusBar().showMessage(f"Saved {path}", 5000)
+
+    def copy(self):
+        """F-25: only now does the clipboard get the edited image."""
+        image = self.render()
+        QtGui.QGuiApplication.clipboard().setImage(image)
+        log.info("editor: edited image %dx%d copied to the clipboard", image.width(), image.height())
+        self.statusBar().showMessage("Copied to the clipboard", 5000)
+
+    def leave(self):
+        """Before another image is shown or the window closes: save unsaved annotations
+        silently (F-36). Returns False if that failed for the first time; the user is told,
+        and the next attempt goes ahead without them."""
+        self.commit()
+        if self.stack.isClean():  # nothing edited, or all undone: no _edited.png
+            return True
+        try:
+            self.save()
+            return True
+        except OSError as err:
+            log.exception("editor: could not save the edited image of %s", self.path)
+            if self.warned:
+                log.warning("editor: unsaved annotations of %s discarded", self.path)
+                return True
+            self.warned = True
+            self.problem.emit(f"Could not save the edited image: {err}\n\nThe editor keeps it open: use Save as"
+                              " to keep it. Closing it or opening another image again discards the annotations."
+                              "\n\nDetails in the log.")
+            return False
+
+    def closeEvent(self, e):
+        if self.leave():
+            e.accept()
+        else:
+            e.ignore()
