@@ -167,7 +167,7 @@ document and hands over the acceptance test. Implementation commits carry
 | M2 | Claude Opus 5.5 | 🔧 implemented | 0.2.0 | `95f5a9a`, `d7d3def` (bundle ID), `6002e8e` (workflow: the variable `ZIP` had the name of `zip`'s options variable, the Linux job did not find its archive) | pending: tests on Windows and macOS |
 | M3 | Claude Opus 5.5 | 🔧 implemented | 0.3.0 | `e8607fd` | Linux: 2026-12-18; pending: Windows and macOS |
 | M4 | Claude Opus 5.5 | 🔧 implemented | 0.4.0 | `8d56d5e` | Linux: 2026-12-18; pending: Windows and macOS |
-| M5 | Claude Opus 5.5 | 🔧 implemented | 1.0.0 | `7e8c478`, `85c5d0f` (F-18, F-29, F-45), `176efbd` (F-18 changed), `a67e871` (Linux delivery as AppImage, 2026-12-19; 168 automatic tests green, the AppImage itself not yet built: first GitHub run pending) | pending: test on Linux, then Windows and macOS |
+| M5 | Claude Opus 5.5 | 🔧 implemented | 1.0.0 | `7e8c478`, `85c5d0f` (F-18, F-29, F-45), `176efbd` (F-18 changed), `a67e871` (Linux delivery as AppImage, 2026-12-19; 168 automatic tests green, AppImage built and start-tested in the manual GitHub run 50409888759), `257245b` (tests independent of the platform after that run failed in the tests on macOS and Windows; cancel message names the folder readably) | pending: test on Linux, then Windows and macOS |
 
 A milestone starts only when the client has approved the previous one. Deviations of the
 implementation from this specification are recorded here per milestone.
