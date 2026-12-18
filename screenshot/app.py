@@ -130,6 +130,7 @@ class RegionSelector(QtWidgets.QWidget):
         self.setCursor(Qt.CursorShape.CrossCursor)
         self.show()
         take_keyboard(self)
+        QtCore.QTimer.singleShot(200, self.log_placement)
         # the overlay gets no mouse events from the other screens, so the pointer is polled
         self.timer = QtCore.QTimer(self, interval=50)
         self.timer.timeout.connect(self.follow_pointer)
@@ -143,9 +144,20 @@ class RegionSelector(QtWidgets.QWidget):
         log.info("region: pointer moved from screen %s to %s", self.screen_.name(), screen.name())
         self.shot = grab(screen)  # before the overlay covers it
         self.screen_ = screen
-        self.setGeometry(screen.geometry())  # the screen left runs live again
-        self.update()
-        take_keyboard(self)  # Esc must keep working after the move
+        # Moving the mapped bypass-WM window stayed on the old screen under X11/Cinnamon (client test of
+        # 1.1.0); place it while unmapped and map it again, as every ScreenOverlay is placed before show().
+        self.hide()  # the screen left runs live again
+        self.setGeometry(screen.geometry())
+        self.show()
+        take_keyboard(self)  # the grab ended with the unmap; Esc must keep working on the new screen
+        QtCore.QTimer.singleShot(200, self.log_placement)
+
+    def log_placement(self):
+        """Where the window system really put the overlay, to compare with the screen grabbed."""
+        g, handle = self.geometry(), self.windowHandle()
+        log.info("region: overlay for screen %s is at %d,%d %dx%d, visible %s, Qt screen %s", self.screen_.name(),
+                 g.x(), g.y(), g.width(), g.height(), self.isVisible(),
+                 handle.screen().name() if handle and handle.screen() else None)
 
     def closeEvent(self, e):
         self.timer.stop()
@@ -178,6 +190,10 @@ class RegionSelector(QtWidgets.QWidget):
         if e.button() == Qt.MouseButton.LeftButton and self.origin is not None:
             self.mouseMoveEvent(e)  # the release point is the final corner
             ok = self.sel.width() > 4 and self.sel.height() > 4
+            if ok:
+                g = self.geometry()
+                log.info("region: cropped from the shot of screen %s, overlay at %d,%d %dx%d", self.screen_.name(),
+                         g.x(), g.y(), g.width(), g.height())
             self._finish(crop(self.shot, self.sel) if ok else None)
 
     def keyPressEvent(self, e):

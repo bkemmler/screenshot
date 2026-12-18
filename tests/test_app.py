@@ -154,11 +154,16 @@ def test_region_follows_the_pointer_to_another_screen_and_back(qapp, tmp_path, m
     a.capture("region")
     sel = a.selector
     assert sel.screen_ is screens[0] and sel.geometry() == QtCore.QRect(0, 0, 100, 80)
+    placed = []  # visibility at each placement: X11 did not move the mapped bypass-WM overlay
+    set_geometry = sel.setGeometry
+    monkeypatch.setattr(sel, "setGeometry", lambda r: (placed.append(sel.isVisible()), set_geometry(r)))
     pointer(monkeypatch, 150, 40)
-    QtTest.QTest.qWait(200)  # the poll timer notices the move
+    QtTest.QTest.qWait(400)  # the poll timer notices the move, then the placement is logged
     assert sel.screen_ is screens[1] and sel.geometry() == QtCore.QRect(100, 0, 100, 80) and sel.isVisible()
+    assert placed == [False]  # placed while unmapped, then shown again
     assert "region: pointer moved from screen fake0 to fake100" in caplog.text
     assert "grabbed screen fake100" in caplog.text
+    assert "region: overlay for screen fake100 is at 100,0 100x80, visible True" in caplog.text
     shown = sel.grab().toImage().pixelColor(50, 40)  # dimmed green
     assert shown.green() > 0 and shown.blue() == 0
     screens[0].color = QtGui.QColor("red")  # the left screen changed while it was live
@@ -171,7 +176,8 @@ def test_region_follows_the_pointer_to_another_screen_and_back(qapp, tmp_path, m
     assert a.selector is None and not sel.timer.isActive() and not (tmp_path / "out").exists()
 
 
-def test_region_keeps_its_screen_while_the_button_is_held(qapp, tmp_path, monkeypatch):
+def test_region_keeps_its_screen_while_the_button_is_held(qapp, tmp_path, monkeypatch, caplog):
+    caplog.set_level("INFO", "screenshot")
     screens = two_screens(monkeypatch)
     pointer(monkeypatch, 150, 40)
     a = make_app(tmp_path, monkeypatch)
@@ -187,6 +193,7 @@ def test_region_keeps_its_screen_while_the_button_is_held(qapp, tmp_path, monkey
     files = list((tmp_path / "out").glob("*_region.png"))
     img = QtGui.QImage(str(files[0]))
     assert img.size() == QtCore.QSize(50, 30) and img.pixelColor(5, 5) == QtGui.QColor("green")
+    assert "region: cropped from the shot of screen fake100, overlay at 100,0 100x80" in caplog.text
     a.editor.hide()
 
 
