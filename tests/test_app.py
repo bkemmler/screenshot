@@ -215,7 +215,8 @@ def test_steps_record_on_the_screen_of_the_selection(qapp, tmp_path, monkeypatch
     assert steps.control.isVisible() and big.contains(c) and c.top() > steps.frame.geometry().bottom()
     click(120, 30)
     img = QtGui.QImage(str(steps.folder / "001.png"))
-    assert img.size() == QtCore.QSize(50, 30) and img.pixelColor(45, 25) == QtGui.QColor("green")
+    # top right corner: clear of ring (x <= 26.5) and badge (y >= 17) whatever the font metrics
+    assert img.size() == QtCore.QSize(50, 30) and img.pixelColor(48, 2) == QtGui.QColor("green")
     a.capture("steps")
     assert a.steps is None
     a.editor.hide()
