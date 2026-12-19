@@ -108,6 +108,17 @@ step recorder, and none combines scrolling capture, video and an editor on Linux
 | F-52 | A log file in the settings folder records start, captures and all errors with the full error message. | ✅ approved | M1 |
 | F-53 | The version number is in the file `VERSION` and in the tray menu. | ✅ approved | M1 |
 
+### 3.7 Editor: opening, zoom and keyboard (version 1.2)
+
+Agreed with the client on 2026-12-19. On macOS `Cmd` stands in for `Ctrl` in the editor keys.
+
+| No. | Requirement | Status | Note |
+|---|---|---|---|
+| F-60 | **Open editor:** a tray menu entry "Open editor" and a global shortcut (default `Ctrl+Alt+E`, changeable in the settings dialog like the others, F-41/F-42) open the editor with the latest capture of the capture folder (a Steps recording at its first image); with an empty folder the window opens without an image. If the editor is already open, it only comes to the front and keeps its image and annotations. The focus is in the image. During a selection or a Steps recording the command is ignored and logged. The left click on the tray icon still starts region (F-45). | ⬜ open | M6 |
+| F-61 | **Zoom in the image:** `Ctrl`+wheel zooms at the pointer; `Ctrl`+`+` / `Ctrl`+`-` zoom in steps; `Ctrl`+`0` fits the image into the window; `Ctrl`+`1` shows 100 %. Range: from fitted to 800 %. No toolbar buttons. The zoom is shown in the window title behind the file name (e.g. "– 200 %"), nothing when fitted. Moving the zoomed image: wheel vertical, `Shift`+wheel horizontal, scroll bars, dragging with the middle mouse button; the left button stays with the tools. Every change of image fits again (F-28); paging within a Steps recording keeps zoom and position. | ⬜ open | M6 |
+| F-62 | **Larger strip:** the strip (F-26) has four sizes, thumbnails 120×72, 180×108, 240×144 and 300×180, one row, the strip as high as needed. The window keeps its size (F-28); a size is only available while the strip takes at most half the window height, and when the window shrinks the strip falls back to the largest size that fits. `Ctrl`+wheel over the strip changes the size; with the focus in the strip `Ctrl`+`+` / `Ctrl`+`-` do the same (with the focus in the image they zoom the image, F-61). The size is remembered in the settings file. | ⬜ open | M6 |
+| F-63 | **Keyboard:** `F6` moves the focus between image and strip; `Esc` in the strip returns to the image; after Enter the focus stays in the strip (F-29). Steps: `PageUp`/`PageDown` as before, new `Home` for the first and `End` for the last image, with the focus in the image. The tools stay mouse-operated; the arrow keys in the image get no new meaning. | ⬜ open | M6 |
+
 ## 4. Not part of version 1
 
 Planned for later, order not decided yet:
@@ -149,6 +160,7 @@ separate window outside the region.
 | M3 | Window mode and Steps | as M1, then Mac and Windows |
 | M4 | Editor with all tools, saving, strip of latest captures | as M3 |
 | M5 | Settings dialog, autostart, README, version 1.0.0 | handover to colleagues |
+| M6 | Editor: open command, zoom, larger strip, keyboard (F-60 to F-63), version 1.2.0 | as M1 |
 
 M2 deliberately comes before the editor: Mac and Windows carry the largest unchecked risks,
 and they should become visible before the largest share of the work is done.
