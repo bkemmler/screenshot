@@ -1,9 +1,10 @@
 # screenshot
 
 Snagit-like capture tool for Linux (X11), macOS and Windows.
-**Version 1.1.0:** tray icon, reserved global hotkeys, region, window and fullscreen
-capture, step recording (Steps), automatic saving, the editor, a settings dialog, optional
-autostart and a log file, built for all three platforms by GitHub Actions.
+**Version 1.2.0:** tray icon, reserved global hotkeys, region, window and fullscreen
+capture, step recording (Steps), automatic saving, the editor (open it any time, zoom,
+resizable strip, keyboard navigation), a settings dialog, optional autostart and a log
+file, built for all three platforms by GitHub Actions.
 
 ## Download and start
 
@@ -71,8 +72,8 @@ uv run python -m screenshot
 ```
 
 A tray icon appears (a blue square with white corners and a red dot); its menu offers
-Region, Window, Fullscreen, Steps (Stop steps while recording), each with its current
-hotkey, then Settings..., the version number and Quit. The program keeps running in the
+Region, Window, Fullscreen, Steps (Stop steps while recording) and Open editor, each with
+its current hotkey, then Settings..., the version number and Quit. The program keeps running in the
 background until you choose Quit (or press `Ctrl+C` in the terminal). A left click on the
 tray icon starts Region, as the menu entry does (about 0.4 s later; a double click starts
 it only once, a middle click does nothing). On macOS a click on the menu bar icon only opens the menu,
@@ -87,13 +88,16 @@ offered when running from source, see [Autostart](#autostart).
 | `Ctrl+Alt+W` | Window: all screens freeze and dim; the window under the pointer is undimmed with a red border, click it to capture it including its title bar. `Esc` or right click cancels. |
 | `Ctrl+Alt+F` | Fullscreen: with one screen, captured at once. With several, all screens freeze and dim; the one under the pointer shows a red border, click it to capture it. `Esc` or right click cancels. |
 | `Ctrl+Alt+S` | Steps: drag the region to record (as for Region, the frozen image follows the pointer between screens); recording starts at once on the screen where the region was drawn. Press `Ctrl+Alt+S` again (or tray > Stop steps, or Stop in the control window) to stop, also while paused. See [Steps](#steps). |
+| `Ctrl+Alt+E` | Open editor: opens the editor on the newest capture of the capture folder (a Steps recording at its first image), or without an image if the folder is empty. An editor that is already open only comes to the front and keeps its image and annotations. See [Editor](#editor). |
 
 On macOS `Ctrl` is the Control key and `Alt` the Option key, so the defaults are
-`Control+Option+R`, `Control+Option+W`, `Control+Option+F` and `Control+Option+S`.
+`Control+Option+R`, `Control+Option+W`, `Control+Option+F`, `Control+Option+S` and
+`Control+Option+E`.
 
 While a selection is open or a Steps recording runs, other capture hotkeys and menu entries
 are ignored (logged as `... ignored: ...`; during a recording a tray message says so). The
-Steps hotkey still stops the recording.
+Steps hotkey still stops the recording. Open editor is ignored then as well (logged as
+`open editor ignored: ...`, no tray message).
 
 The hotkeys are reserved with the system: X11 `XGrabKey`, Windows `RegisterHotKey`,
 macOS `RegisterEventHotKey` (needs no Accessibility permission). If another program already
@@ -183,9 +187,11 @@ low-level mouse hook; macOS: an event tap, which needs the permissions listed un
 
 ## Editor
 
-The editor opens after every capture and after a Steps stop. There is only ever one editor
-window: a new capture replaces its content and brings it to the front. It keeps its size
-and position until the program ends.
+The editor opens after every capture and after a Steps stop, and with tray > **Open editor**
+or its hotkey (`Ctrl+Alt+E`, see [Hotkeys](#hotkeys)) at any time. There is only ever one
+editor window: a new capture replaces its content and brings it to the front. It keeps its
+size and position until the program ends. Opened on an empty capture folder it shows no
+image; Copy, Save and Save as then only say "No image is open" in the status bar.
 
 **Tools** (toolbar, or the key in brackets):
 
@@ -213,8 +219,23 @@ selected, the choice changes them instead. Blur and Crop have no style.
 | `Ctrl+S` | Save (enabled after a change) |
 | `Ctrl+Shift+S` | Save as PNG or JPG (quality 90) anywhere |
 | `PageUp` / `PageDown` | Previous / next step of a Steps recording |
+| `Home` / `End` | First / last step of a Steps recording (focus in the image; in the strip they move the mark to the first / last entry) |
+| `Ctrl` + wheel | Zoom in or out at the mouse pointer (over the strip: change the strip size) |
+| `Ctrl++` / `Ctrl+-` | Zoom in / out in steps of 25 % (also `Ctrl+=` and the keypad keys); with the focus in the strip they change the strip size |
+| `Ctrl+0` / `Ctrl+1` | Fit the image into the window / show it at 100 % |
+| Wheel, `Shift` + wheel | Scroll a zoomed image up/down, left/right; the scroll bars and dragging with the middle mouse button move it too |
+| `F6` | Move the focus between image and strip |
+| `Esc` | In the strip: back to the image. In the image: Select tool |
 
 On macOS the platform keys apply (`Cmd` instead of `Ctrl`, `Cmd+Shift+Z` for redo).
+
+**Zoom:** from "fitted" up to 800 %. Fitted means the whole image fits into the window;
+an image smaller than the window is shown at 100 % then, never enlarged, so for such an
+image fitted and 100 % are the same and it can only be zoomed in. The window title shows
+the zoom behind the file name (e.g. `– 200 %`), nothing when fitted. A zoom stays when you
+resize the window; a fitted image is refitted. Opening another image (or cropping) fits
+again; paging within a Steps recording keeps zoom and scroll position. The left mouse
+button always works with the tools, at any zoom. There are no zoom buttons.
 
 **Saving:** the capture file itself is never changed. As soon as an image has annotations,
 the editor writes `<capture>_edited.png` next to it (for Steps `001_edited.png` in the steps
@@ -231,8 +252,17 @@ Steps images are never put on the clipboard.
 
 **Strip:** below the image the latest 20 captures of the capture folder (newest first;
 a Steps recording counts as one entry). Click one to open it. With the strip focused
-(click it or `Tab` to it), the arrow keys move the mark and `Enter` opens the marked entry
-(a Steps recording at its first image); the focus stays in the strip.
+(click it, `Tab` or `F6` to it), the arrow keys, `Home` and `End` move the mark and `Enter`
+opens the marked entry (a Steps recording at its first image); the focus stays in the
+strip. `Esc` or `F6` returns to the image.
+
+The strip has four thumbnail sizes, 120×72, 180×108, 240×144 and 300×180, in one row; the
+strip is as high as the size needs and the window keeps its size. Change it with `Ctrl` +
+wheel over the strip, or `Ctrl++` / `Ctrl+-` while the strip has the focus. A size is only
+offered while the strip takes at most half the window height. When the window gets smaller,
+the strip falls back to the largest size that still fits (the smallest if none does); the
+chosen size stays remembered in the settings file and comes back when the window is large
+enough again.
 
 **Always on top:** toolbar toggle, off by default, remembered in the settings file.
 
@@ -247,7 +277,7 @@ Tray > **Settings...** opens it. **Save** applies everything at once, without a 
 | Field | Meaning |
 |---|---|
 | Capture folder | Where captures and Steps folders go; **Browse...** picks a folder. Must be an absolute path (`~` is allowed); it is created if missing. The editor strip switches to the new folder. |
-| Region / Window / Fullscreen / Steps shortcut | Typed as text, e.g. `Ctrl+Alt+R` (format see [Settings and log](#settings-and-log)). |
+| Region / Window / Fullscreen / Steps / Open editor shortcut | Typed as text, e.g. `Ctrl+Alt+R` (format see [Settings and log](#settings-and-log)). |
 | Steps click mark | Ring around the click and step number, independently. A recording already running keeps its mark. |
 | Autostart | Start screenshot when you log in, see [Autostart](#autostart). |
 
@@ -321,7 +351,8 @@ an update:
     "region": "Ctrl+Alt+R",
     "window": "Ctrl+Alt+W",
     "fullscreen": "Ctrl+Alt+F",
-    "steps": "Ctrl+Alt+S"
+    "steps": "Ctrl+Alt+S",
+    "editor": "Ctrl+Alt+E"
   },
   "steps": {
     "ring": true,
@@ -329,6 +360,7 @@ an update:
   },
   "editor": {
     "always_on_top": false,
+    "strip": 120,
     "frame": {"colour": "#e61e1e", "size": 4},
     "arrow": {"colour": "#e61e1e", "size": 4},
     "text": {"colour": "#e61e1e", "size": 24},
@@ -340,13 +372,15 @@ an update:
 - `capture_dir`: absolute path, `~` is allowed.
 - `steps.ring` / `steps.number`: `true` or `false`; switch the click ring and the step
   number in Steps images on or off independently.
-- `editor`: written by the editor itself whenever you change a tool style or Always on
-  top (only this key is replaced, the rest of the file stays as it is). `colour` is one of
+- `editor`: written by the editor itself whenever you change a tool style, Always on
+  top or the strip size (only this key is replaced, the rest of the file stays as it is).
+  `strip` is the thumbnail width of the chosen strip size: `120`, `180`, `240` or `300`. `colour` is one of
   `#e61e1e`, `#ffd400`, `#2fb344`, `#1e6fe6`, `#000000`, `#ffffff`; `size` is a line width in
   image pixels (`2`, `4`, `8`) for frame and arrow, a font size in image pixels (`16`, `24`,
   `36`) for text and number.
 - Entries missing from an older file (e.g. `window`, `steps` from version 0.2, `editor`
-  from 0.3) use their defaults; the file itself is not rewritten at start.
+  from 0.3, the `editor` hotkey and `strip` from 1.1) use their defaults; the file itself
+  is not rewritten at start.
 - Hotkeys: modifiers joined with `+`, then one key. Modifiers: `Ctrl`, `Alt`, `Shift`,
   `Super` (also `Win`, `Meta`; on macOS also `Cmd`, `Option`). Keys: a letter or digit
   (needs a modifier), `F1` to `F12`, `Space`; Windows also `F13` to `F24` and `Print`;
@@ -364,7 +398,8 @@ Qt and platform details, every screen with geometry and scale factor, every grab
 pixmap size, scale factor and a hint whether the image is blank, every capture with file
 name, the number of windows found for window capture, Steps start (region, folder) and
 stop (image count), every step with click position and how many milliseconds after the
-press the image was taken, every editor save with file name, every change of hotkeys,
+press the image was taken, every editor save with file name, every Open editor command
+(also when it is ignored) and strip size change, every change of hotkeys,
 settings and the autostart entry, all errors with the full traceback, including unhandled
 errors and Qt warnings. The log is never rotated or trimmed; delete it while screenshot is
 not running if it gets large.
@@ -383,8 +418,8 @@ start test of the AppImage itself.
   otherwise the build fails.
 
   ```bash
-  git tag v1.1.0
-  git push origin v1.1.0
+  git tag v1.2.0
+  git push origin v1.2.0
   ```
 
   The two zips and the AppImage appear under Releases.
@@ -420,8 +455,9 @@ The Linux build pulls in `evdev` (a dependency of `pynput`, unused by screenshot
   accept focus" flags (X11: input hint off, Windows: no-activate tool window, macOS:
   non-activating panel); this is untested on Windows and macOS.
 - Editor: line widths and font sizes are in image pixels, so on a HiDPI capture they look
-  thinner on screen than on a 100 % capture. Small images are shown at 100 %, never enlarged.
-  Text and Number are resized with the size list, not with handles; frames and blur areas
+  thinner on screen than on a 100 % capture. Small images are shown at 100 % when fitted,
+  never enlarged; zoom in to see them larger. The selection handles are sized in image
+  pixels too, so they grow with the zoom. Text and Number are resized with the size list, not with handles; frames and blur areas
   have handles on two opposite corners only.
 - Editor: blur uses fixed 16 px blocks; very large text (above about 40 px) may stay
   guessable. Blur pixelates the captured image only; an annotation under a blur area is
@@ -448,7 +484,9 @@ placement on all four sides, on another screen or not at all, refused drags onto
 region, clicks on it, Pause/Resume, Stop, and Cancel deleting only the recording's own
 folder), the tray icon click, and the editor (all tools driven with
 simulated mouse and keys, undo/redo, blur, crop, saving rules, Steps paging, strip with
-click and `Enter`, settings memory), the settings dialog (validation, changing shortcuts with fallback when one is taken,
+click and `Enter`, settings memory, Open editor with and without captures and while
+capturing, zoom keys and wheel, middle-button panning, drawing while zoomed, strip sizes
+and their fallback, `F6` / `Esc` / `Home` / `End`), the settings dialog (validation, changing shortcuts with fallback when one is taken,
 keeping unknown settings keys, broken files), releasing hotkeys on all three platforms, and
 the autostart entries of all three platforms (written into a temporary folder or a fake
 registry). Real captures, the tray icon, real hotkeys, the real window lists, real click

@@ -54,15 +54,17 @@ def parse_hotkey(text, modifiers, keys):
 # Editor styles (F-24): fixed palette; per tool three line widths or font sizes, in image pixels
 PALETTE = ["#e61e1e", "#ffd400", "#2fb344", "#1e6fe6", "#000000", "#ffffff"]  # red yellow green blue black white
 SIZES = {"frame": [2, 4, 8], "arrow": [2, 4, 8], "text": [16, 24, 36], "number": [16, 24, 36]}
+THUMBS = [(120, 72), (180, 108), (240, 144), (300, 180)]  # thumbnail sizes of the editor strip (F-62)
 
 
 def default_settings():
     pictures = QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.StandardLocation.PicturesLocation)
     return {"capture_dir": str(Path(pictures) / "screenshot"),
             "hotkeys": {"region": "Ctrl+Alt+R", "window": "Ctrl+Alt+W",
-                        "fullscreen": "Ctrl+Alt+F", "steps": "Ctrl+Alt+S"},
+                        "fullscreen": "Ctrl+Alt+F", "steps": "Ctrl+Alt+S", "editor": "Ctrl+Alt+E"},
             "steps": {"ring": True, "number": True},  # click mark in step images (F-14)
             "editor": {"always_on_top": False,  # F-27
+                       "strip": THUMBS[0][0],  # F-62: thumbnail width
                        **{tool: {"colour": PALETTE[0], "size": sizes[1]} for tool, sizes in SIZES.items()}}}
 
 
@@ -153,6 +155,11 @@ def load_settings(path):
         result["editor"]["always_on_top"] = editor.get("always_on_top", False)
     else:
         log.error("settings: editor.always_on_top must be true or false, using false")
+    widths = [w for w, _ in THUMBS]
+    if editor.get("strip", widths[0]) in widths and not isinstance(editor.get("strip"), bool):
+        result["editor"]["strip"] = editor.get("strip", widths[0])
+    else:
+        log.error("settings: editor.strip must be one of %s, using %s", widths, widths[0])
     for tool, sizes in SIZES.items():
         style = editor.get(tool, {})
         default = settings["editor"][tool]

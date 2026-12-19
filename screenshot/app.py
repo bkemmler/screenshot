@@ -31,7 +31,8 @@ PAUSED = QtGui.QColor(255, 170, 0)  # frame colour of a paused Steps recording (
 MENU_DELAY_MS = 400  # let the tray menu disappear before the screen is grabbed
 BORDER = 3  # width of the Steps frame around the region
 HIDE_DELAY_MS = 200  # let a hidden editor disappear from the screen before the grab (F-06)
-LABELS = {"region": "Region", "window": "Window", "fullscreen": "Fullscreen", "steps": "Steps"}
+LABELS = {"region": "Region", "window": "Window", "fullscreen": "Fullscreen", "steps": "Steps",
+          "editor": "Open editor"}  # F-60: not a capture, capture() hands it to show_editor()
 HOTKEY_HELP = ("Modifiers joined with +, then one key, e.g. Ctrl+Alt+R.\nModifiers: Ctrl, Alt, Shift, Super"
                " (macOS also Cmd, Option).\nKeys: a letter or digit, F1 to F12, Space.")
 
@@ -648,7 +649,20 @@ class App(QtCore.QObject):
         self.box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "screenshot", text)
         self.box.show()  # non-modal: the app keeps running
 
+    def show_editor(self):
+        """F-60: tray entry and shortcut "Open editor"; not while a capture or recording runs."""
+        log.info("open editor requested")
+        if self.steps is not None:
+            log.info("open editor ignored: a step recording is running")
+        elif self.selector is not None or self.restore_editor:  # restore_editor: hidden for a capture starting now
+            log.info("open editor ignored: a selection is open")
+        else:
+            self.open_editor(self.editor.open_latest)
+
     def capture(self, mode):
+        if mode == "editor":
+            self.show_editor()
+            return
         log.info("capture requested: %s", mode)
         if self.selector is not None:
             log.info("%s ignored: a selection is open", mode)

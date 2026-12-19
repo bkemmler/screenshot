@@ -1,4 +1,4 @@
-"""Editor window (F-05, F-17, F-20 to F-28, F-32 to F-36).
+"""Editor window (F-05, F-17, F-20 to F-28, F-32 to F-36, F-60 to F-63).
 
 Scene coordinates are image pixels. The background is the capture; annotations are items on
 top of it. Nothing but the rendered image is ever written (no project format, F-34).
@@ -9,14 +9,16 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from .core import PALETTE, SIZES, log, store_editor_settings
+from .core import PALETTE, SIZES, THUMBS, log, store_editor_settings
 
 Qt = QtCore.Qt
 # shortcut: fixed block size in image pixels; text much larger than ~40 px may stay guessable,
 # make the block depend on the blurred height if users blur big headings.
 BLOCK = 16
 STRIP_SIZE = 20  # latest captures in the strip (F-26)
-THUMB = QtCore.QSize(120, 72)
+LABEL_H = 48     # strip height above the thumbnail: label and margins
+ZOOM_STEP = 1.25  # F-61: one key press or wheel notch
+MAX_ZOOM = 8.0
 CAPTURE_NAME = re.compile(r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_((region|window|fullscreen)(_\d+)?\.png|steps(_\d+)?)")
 TOOLS = [("select", "Select", "V"), ("frame", "Frame", "R"), ("arrow", "Arrow", "A"), ("text", "Text", "T"),
          ("number", "Number", "N"), ("blur", "Blur", "B"), ("crop", "Crop", "C")]
@@ -324,12 +326,35 @@ class View(QtWidgets.QGraphicsView):
         self.editor = editor
         self.temp = None    # shape being dragged out
         self.before = None  # states of the selected items when a move or resize started
+        self.pan = None     # last point of a middle button drag (F-61)
         self.setRenderHints(QtGui.QPainter.RenderHint.Antialiasing | QtGui.QPainter.RenderHint.SmoothPixmapTransform)
         self.setBackgroundBrush(QtGui.QColor(90, 90, 90))
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        self.editor.fit()
+        if self.editor.zoom is None:  # F-61: a zoom stays as it is
+            self.editor.fit()
+
+    def wheelEvent(self, e):
+        """F-61: Ctrl zooms at the pointer, Shift scrolls sideways, the plain wheel scrolls."""
+        mods = e.modifiers()
+        delta = e.angleDelta().y() or e.angleDelta().x()  # some platforms turn Shift+wheel into x
+        if mods & Qt.KeyboardModifier.ControlModifier:
+            self.editor.zoom_by(ZOOM_STEP ** (e.angleDelta().y() / 120), e.position().toPoint())
+        elif mods & Qt.KeyboardModifier.ShiftModifier:
+            bar = self.horizontalScrollBar()
+            bar.setValue(bar.value() - delta * bar.singleStep() * QtWidgets.QApplication.wheelScrollLines() // 120)
+        else:
+            super().wheelEvent(e)
+            return
+        e.accept()
+
+    def keyPressEvent(self, e):
+        """F-63: Home and End page to the first and last image; not while a caption is edited."""
+        if e.key() in (Qt.Key.Key_Home, Qt.Key.Key_End) and self.scene().focusItem() is None:
+            self.editor.go_to(0 if e.key() == Qt.Key.Key_Home else len(self.editor.pages) - 1)
+            return
+        super().keyPressEvent(e)
 
     def drawForeground(self, p, rect):
         path = QtGui.QPainterPath()  # grey out everything outside the crop
@@ -339,6 +364,12 @@ class View(QtWidgets.QGraphicsView):
 
     def mousePressEvent(self, e):
         ed = self.editor
+        if e.button() == Qt.MouseButton.MiddleButton:  # F-61: pan; the left button stays with the tools
+            self.pan, self.cursor_before = e.position().toPoint(), self.viewport().cursor()
+            self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
+            return
+        if ed.background is None:  # no image (F-60): nothing to draw on
+            return
         tool = ed.tool
         hit = self.itemAt(e.position().toPoint())
         on_annotation = hit is not None and hit is not ed.background
@@ -365,12 +396,22 @@ class View(QtWidgets.QGraphicsView):
         self.before = {i: i.state() for i in self.scene().selectedItems()}
 
     def mouseMoveEvent(self, e):
-        if self.temp is None:
+        if self.pan is not None:
+            pos = e.position().toPoint()
+            d, self.pan = pos - self.pan, pos
+            self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() - d.x())
+            self.verticalScrollBar().setValue(self.verticalScrollBar().value() - d.y())
+        elif self.temp is None:
             super().mouseMoveEvent(e)
         else:
             self.temp.set_point(1, self.editor.clamp(self.mapToScene(e.position().toPoint())))
 
     def mouseReleaseEvent(self, e):
+        if e.button() == Qt.MouseButton.MiddleButton:
+            if self.pan is not None:
+                self.pan = None
+                self.viewport().setCursor(self.cursor_before)
+            return
         if self.temp is None:
             super().mouseReleaseEvent(e)
             if self.before:
@@ -414,6 +455,8 @@ class Editor(QtWidgets.QMainWindow):
         self.warned = False   # a failed silent save was reported for this image
         self.thumbs = {}
         self.tool = "select"
+        self.zoom = None      # F-61: scale of the view; None while the image is fitted
+        self.strip_wheel = 0  # Ctrl+wheel over the strip not yet turned into a size step (F-62)
         self.view = View(self)
 
         bar = self.addToolBar("Tools")
@@ -464,18 +507,28 @@ class Editor(QtWidgets.QMainWindow):
         self.top_action.setCheckable(True)
         self.top_action.setChecked(self.styles["always_on_top"])
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, self.styles["always_on_top"])
-        escape = QtGui.QAction(self)
-        escape.setShortcut(Qt.Key.Key_Escape)
-        escape.triggered.connect(lambda: self.set_tool("select"))
-        self.addAction(escape)
+        # window-wide keys without a button; one action per key, two for the same key would be ambiguous
+        zoom_in = {QtGui.QKeySequence(k).toString(): QtGui.QKeySequence(k) for k in [
+            *QtGui.QKeySequence.keyBindings(QtGui.QKeySequence.StandardKey.ZoomIn), "Ctrl++", "Ctrl+="]}
+        zoom_out = {QtGui.QKeySequence(k).toString(): QtGui.QKeySequence(k) for k in [
+            *QtGui.QKeySequence.keyBindings(QtGui.QKeySequence.StandardKey.ZoomOut), "Ctrl+-"]}
+        for keys, slot in ((QtGui.QKeySequence(Qt.Key.Key_Escape), self.escape),
+                           (QtGui.QKeySequence(Qt.Key.Key_F6), self.toggle_focus),
+                           (list(zoom_in.values()), lambda: self.zoom_key(1)),
+                           (list(zoom_out.values()), lambda: self.zoom_key(-1)),
+                           (QtGui.QKeySequence("Ctrl+0"), lambda: self.set_zoom(0)),
+                           (QtGui.QKeySequence("Ctrl+1"), lambda: self.set_zoom(1))):
+            act = QtGui.QAction(self)
+            act.setShortcuts(keys if isinstance(keys, list) else [keys])
+            act.triggered.connect(slot)
+            self.addAction(act)
 
         self.strip = QtWidgets.QListWidget()
         self.strip.setViewMode(QtWidgets.QListView.ViewMode.IconMode)
         self.strip.setFlow(QtWidgets.QListView.Flow.LeftToRight)
         self.strip.setWrapping(False)
         self.strip.setMovement(QtWidgets.QListView.Movement.Static)
-        self.strip.setIconSize(THUMB)
-        self.strip.setFixedHeight(THUMB.height() + 48)
+        self.strip.viewport().installEventFilter(self)  # Ctrl+wheel changes the size (F-62)
         self.strip.itemClicked.connect(self.open_item)
         # F-29: not itemActivated, which fires on a single or double click depending on the platform
         # and not for Enter on macOS; a shortcut on the strip only acts while it has the focus
@@ -494,6 +547,7 @@ class Editor(QtWidgets.QMainWindow):
         self.show_paging()
         screen = QtGui.QGuiApplication.primaryScreen().availableGeometry()
         self.resize(screen.width() * 7 // 10, screen.height() * 7 // 10)  # only once: kept until the program ends (F-28)
+        self.fit_strip()
 
     def add_action(self, bar, label, slot, keys=None):
         act = bar.addAction(label)
@@ -525,6 +579,32 @@ class Editor(QtWidgets.QMainWindow):
         else:
             self.present()
 
+    def open_latest(self):
+        """F-60: an open window only comes to the front and keeps its image; otherwise the
+        newest capture of the folder (a Steps recording at its first image), or no image."""
+        if not self.isVisible():
+            latest = latest_captures(self.out, 1)
+            log.info("editor: open %s", latest[0] if latest else "without an image, the capture folder is empty")
+            if not latest:
+                if self.leave():
+                    self.show_empty()
+            elif latest[0].is_dir():
+                self.open_steps(latest[0])
+            else:
+                self.open_capture(latest[0], None)
+        self.present()
+        self.view.setFocus()
+
+    def show_empty(self):
+        self.stack.clear()
+        self.scene.clear()
+        self.entry, self.pages, self.page, self.fallback, self.path = None, [], 0, None, None
+        self.image, self.background, self.crop, self.zoom = QtGui.QImage(), None, QtCore.QRectF(), None
+        self.view.resetTransform()
+        self.update_title()
+        self.show_paging()
+        self.refresh_strip()
+
     def open_item(self, item):
         if item is not None:
             self.open_entry(Path(item.data(Qt.ItemDataRole.UserRole)))
@@ -549,20 +629,36 @@ class Editor(QtWidgets.QMainWindow):
 
     def go(self, step):
         """Page through a Steps recording."""
-        i = self.page + step
-        if 0 <= i < len(self.pages) and self.leave():
-            self.show_page(i)
+        self.go_to(self.page + step)
+
+    def go_to(self, i):
+        """Show image `i` of the Steps recording; zoom and scroll position stay (F-61)."""
+        if not (0 <= i < len(self.pages)) or i == self.page or not self.leave():
+            return
+        zoom, x, y = self.zoom, self.view.horizontalScrollBar().value(), self.view.verticalScrollBar().value()
+        if self.show_page(i) and zoom is not None:
+            self.set_zoom(zoom)
+            self.view.horizontalScrollBar().setValue(x)
+            self.view.verticalScrollBar().setValue(y)
 
     def show_page(self, i):
         if not self.load(self.pages[i], self.fallback):
             return False
         self.page = i
-        name = self.entry.name if self.entry else "not saved"
-        if len(self.pages) > 1:
-            name += f" - {i + 1} / {len(self.pages)}"
-        self.setWindowTitle(f"screenshot - {name}")
+        self.update_title()
         self.show_paging()
         return True
+
+    def update_title(self):
+        """File name, page and zoom (F-61); the zoom only when it is not fitted."""
+        if self.background is None:
+            self.setWindowTitle("screenshot")
+            return
+        name = self.entry.name if self.entry else "not saved"
+        if len(self.pages) > 1:
+            name += f" - {self.page + 1} / {len(self.pages)}"
+        zoom = f" – {round(self.zoom * 100)} %" if self.zoom else ""
+        self.setWindowTitle(f"screenshot - {name}{zoom}")
 
     def show_paging(self):
         steps = len(self.pages) > 1
@@ -606,13 +702,60 @@ class Editor(QtWidgets.QMainWindow):
         self.activateWindow()
 
     def fit(self):
-        """Fit the image into the window; small images stay at 100 %."""
+        """Fit the image into the window; small images stay at 100 %. This "fitted" state is the
+        smallest zoom (F-61)."""
+        self.zoom = None
         if self.crop.isEmpty():
             return
         self.view.setSceneRect(self.crop)
         self.view.fitInView(self.crop, Qt.AspectRatioMode.KeepAspectRatio)
         if self.view.transform().m11() > 1:
             self.view.resetTransform()
+
+    def fitted_scale(self):
+        # the viewport without scroll bars, with fitInView's margin of 2 pixels
+        size = self.view.maximumViewportSize() - QtCore.QSize(4, 4)
+        return min(1.0, size.width() / self.crop.width(), size.height() / self.crop.height())
+
+    def set_zoom(self, scale, pos=None):
+        """F-61: show the image at `scale`, from fitted (anything at or below it) to 800 %.
+        `pos` (view point) stays over the same image point; otherwise the view centre does."""
+        if self.crop.isEmpty():
+            return
+        if scale <= self.fitted_scale() * 1.001:
+            self.fit()
+        else:
+            anchor = self.view.mapToScene(pos) if pos is not None else None
+            self.zoom = min(scale, MAX_ZOOM)
+            self.view.setTransform(QtGui.QTransform.fromScale(self.zoom, self.zoom))
+            if anchor is not None:
+                d = self.view.mapFromScene(anchor) - pos
+                self.view.horizontalScrollBar().setValue(self.view.horizontalScrollBar().value() + d.x())
+                self.view.verticalScrollBar().setValue(self.view.verticalScrollBar().value() + d.y())
+        self.update_title()
+
+    def zoom_by(self, factor, pos=None):
+        if not self.crop.isEmpty():
+            self.set_zoom((self.zoom or self.view.transform().m11()) * factor, pos)
+
+    def zoom_key(self, step):
+        """Ctrl++ / Ctrl+-: the strip size while the strip has the focus (F-62), else the zoom (F-61)."""
+        if self.strip.hasFocus():
+            self.strip_step(step)
+        else:
+            self.zoom_by(ZOOM_STEP ** step)
+
+    # --- keyboard (F-63) --------------------------------------------------------------------
+
+    def escape(self):
+        """Esc in the strip goes back to the image; in the image it selects the Select tool."""
+        if self.strip.hasFocus():
+            self.view.setFocus()
+        else:
+            self.set_tool("select")
+
+    def toggle_focus(self):
+        (self.view if self.strip.hasFocus() else self.strip).setFocus()
 
     # --- strip (F-26) -----------------------------------------------------------------------
 
@@ -630,6 +773,45 @@ class Editor(QtWidgets.QMainWindow):
                 self.strip.setCurrentItem(item)
         self.thumbs = thumbs  # keep only what is still shown
 
+    def fit_strip(self):
+        """F-62: the remembered size, or the largest smaller one that keeps the strip at most
+        half the window height; the smallest if none does. The remembered size stays the wish."""
+        size = next((QtCore.QSize(w, h) for w, h in reversed(THUMBS)
+                     if w <= self.styles["strip"] and h + LABEL_H <= self.height() / 2), QtCore.QSize(*THUMBS[0]))
+        if size == self.strip.iconSize():
+            return
+        self.strip.setIconSize(size)
+        self.strip.setFixedHeight(size.height() + LABEL_H)
+        self.thumbs = {}  # rendered for the old size
+        if self.strip.count():
+            self.refresh_strip()
+
+    def strip_step(self, step):
+        """One size larger or smaller (F-62); larger only while it fits into half the window."""
+        widths = [w for w, _ in THUMBS]
+        i = widths.index(self.strip.iconSize().width()) + step
+        if not 0 <= i < len(THUMBS) or THUMBS[i][1] + LABEL_H > self.height() / 2:
+            return
+        self.styles["strip"] = widths[i]
+        store_editor_settings(self.settings_path, self.styles)
+        self.fit_strip()
+        log.info("editor: strip size %dx%d", *THUMBS[i])
+
+    def eventFilter(self, obj, e):
+        if (obj is self.strip.viewport() and e.type() == QtCore.QEvent.Type.Wheel
+                and e.modifiers() & Qt.KeyboardModifier.ControlModifier):
+            self.strip_wheel += e.angleDelta().y()  # touchpads send many small steps
+            while abs(self.strip_wheel) >= 120:
+                step = 1 if self.strip_wheel > 0 else -1
+                self.strip_wheel -= step * 120
+                self.strip_step(step)
+            return True
+        return super().eventFilter(obj, e)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.fit_strip()
+
     def thumb(self, path, thumbs):
         first = (step_images(path) if path.is_dir() else [path])[:1]
         if not first:
@@ -642,7 +824,7 @@ class Editor(QtWidgets.QMainWindow):
         if key not in self.thumbs:
             image = QtGui.QImage(str(source))
             self.thumbs[key] = QtGui.QIcon() if image.isNull() else QtGui.QIcon(QtGui.QPixmap.fromImage(
-                image.scaled(THUMB, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)))
+                image.scaled(self.strip.iconSize(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)))
         thumbs[key] = self.thumbs[key]
         return thumbs[key]
 
@@ -762,6 +944,7 @@ class Editor(QtWidgets.QMainWindow):
         self.crop = QtCore.QRectF(rect)
         self.scene.setSceneRect(self.crop)
         self.fit()
+        self.update_title()
         self.view.viewport().update()
 
     # --- output (F-25, F-32, F-33, F-36) ----------------------------------------------------
@@ -794,6 +977,13 @@ class Editor(QtWidgets.QMainWindow):
         self.statusBar().showMessage(f"Saved {target.name}", 5000)
         return target
 
+    def no_image(self):
+        """The window opened on an empty capture folder (F-60): nothing to copy or save."""
+        if self.background is None:
+            log.info("editor: nothing to copy or save, no image is open")
+            self.statusBar().showMessage("No image is open", 5000)
+        return self.background is None
+
     def save_clicked(self):
         if self.path is None:
             self.save_as()
@@ -806,6 +996,8 @@ class Editor(QtWidgets.QMainWindow):
 
     def save_as(self):
         """Save a variant as PNG or JPG anywhere (F-33); the ..._edited.png is not affected."""
+        if self.no_image():
+            return
         self.commit()
         start = edited_path(self.path) if self.path else self.out / "edited.png"
         name, chosen = QtWidgets.QFileDialog.getSaveFileName(self, "Save as", str(start),
@@ -826,6 +1018,8 @@ class Editor(QtWidgets.QMainWindow):
 
     def copy(self):
         """F-25: only now does the clipboard get the edited image."""
+        if self.no_image():
+            return
         image = self.render()
         QtGui.QGuiApplication.clipboard().setImage(image)
         log.info("editor: edited image %dx%d copied to the clipboard", image.width(), image.height())

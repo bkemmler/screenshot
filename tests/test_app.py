@@ -267,7 +267,8 @@ def test_grab_logs_what_a_blank_capture_needs(qapp, caplog):
 def test_tray_menu_offers_all_modes(qapp, tmp_path, monkeypatch):
     a = make_app(tmp_path, monkeypatch)
     labels = [act.text() for act in a.menu.actions() if act.text()]
-    assert labels[:4] == ["Region\tCtrl+Alt+R", "Window\tCtrl+Alt+W", "Fullscreen\tCtrl+Alt+F", "Steps\tCtrl+Alt+S"]
+    assert labels[:5] == ["Region\tCtrl+Alt+R", "Window\tCtrl+Alt+W", "Fullscreen\tCtrl+Alt+F", "Steps\tCtrl+Alt+S",
+                          "Open editor\tCtrl+Alt+E"]
 
 
 # --- window mode (F-02) ---------------------------------------------------------------------
@@ -698,6 +699,52 @@ def test_tray_click_is_ignored_during_a_recording(qapp, tmp_path, monkeypatch, f
     a.capture("steps")
 
 
+# --- open editor (F-60) ----------------------------------------------------------------------
+
+def test_open_editor_shortcut_and_menu_entry(qapp, tmp_path, monkeypatch, caplog):
+    caplog.set_level("INFO", "screenshot")
+    a = make_app(tmp_path, monkeypatch)
+    a.hotkeys.triggered.emit("editor")  # empty folder: a window without an image
+    assert a.editor.isVisible() and a.editor.background is None and "open editor requested" in caplog.text
+    a.editor.close()
+    a.capture("fullscreen")
+    shot = a.editor.entry
+    a.editor.close()
+    a.actions["editor"].trigger()
+    QtTest.QTest.qWait(app_module.MENU_DELAY_MS + 100)
+    assert a.editor.isVisible() and a.editor.entry == shot and a.selector is None
+    a.hotkeys.triggered.emit("editor")  # open already: stays, not hidden as for a capture (F-06)
+    QtTest.QTest.qWait(app_module.HIDE_DELAY_MS + 100)
+    assert a.editor.isVisible() and a.editor.entry == shot and not a.restore_editor
+    a.editor.hide()
+
+
+def test_open_editor_is_ignored_during_a_selection(qapp, tmp_path, monkeypatch, caplog):
+    caplog.set_level("INFO", "screenshot")
+    a = make_app(tmp_path, monkeypatch)
+    a.capture("fullscreen")
+    a.capture("region")  # editor hidden first (F-06), the selection follows
+    a.capture("editor")
+    assert not a.editor.isVisible()
+    QtTest.QTest.qWait(app_module.HIDE_DELAY_MS + 100)
+    a.capture("editor")
+    assert a.selector is not None and not a.editor.isVisible()
+    assert caplog.text.count("open editor ignored: a selection is open") == 2
+    QtTest.QTest.keyClick(a.selector, Qt.Key.Key_Escape)
+    a.editor.hide()
+
+
+def test_open_editor_is_ignored_during_a_recording(qapp, tmp_path, monkeypatch, fake_pynput, caplog):
+    caplog.set_level("INFO", "screenshot")
+    a = make_app(tmp_path, monkeypatch)
+    steps = start_steps(a)
+    a.capture("editor")
+    assert not a.editor.isVisible() and a.steps is steps
+    assert "open editor ignored: a step recording is running" in caplog.text
+    a.capture("steps")
+    a.editor.hide()
+
+
 # --- settings dialog, changing shortcuts, icon (F-41, F-43, F-44, F-51) ---------------------
 
 class ReservingHotkeys(QtCore.QObject):
@@ -717,7 +764,8 @@ class ReservingHotkeys(QtCore.QObject):
             del ReservingHotkeys.active[m]
 
 
-NEW_KEYS = {"region": "Ctrl+Shift+1", "window": "Ctrl+Shift+2", "fullscreen": "Ctrl+Shift+3", "steps": "Ctrl+Shift+4"}
+NEW_KEYS = {"region": "Ctrl+Shift+1", "window": "Ctrl+Shift+2", "fullscreen": "Ctrl+Shift+3", "steps": "Ctrl+Shift+4",
+            "editor": "Ctrl+Shift+5"}
 
 
 @pytest.fixture
@@ -755,8 +803,9 @@ def test_changed_shortcuts_work_at_once_and_are_stored(settings_app, tmp_path):
     a = settings_app
     assert apply(a, tmp_path) == []
     assert ReservingHotkeys.active == NEW_KEYS and a.settings["hotkeys"] == NEW_KEYS
-    assert [act.text() for act in a.menu.actions()][:4] == [
-        "Region\tCtrl+Shift+1", "Window\tCtrl+Shift+2", "Fullscreen\tCtrl+Shift+3", "Steps\tCtrl+Shift+4"]
+    assert [act.text() for act in a.menu.actions()][:5] == [
+        "Region\tCtrl+Shift+1", "Window\tCtrl+Shift+2", "Fullscreen\tCtrl+Shift+3", "Steps\tCtrl+Shift+4",
+        "Open editor\tCtrl+Shift+5"]
     a.hotkeys.triggered.emit("region")  # the new object is connected
     assert a.selector is not None
     QtTest.QTest.keyClick(a.selector, Qt.Key.Key_Escape)
@@ -820,6 +869,11 @@ def test_dialog_saves_and_stays_open_on_errors(settings_app, tmp_path):
     d.keys["window"].setText("Ctrl+Nope")
     d.accept()
     assert d.isVisible() and "not a valid shortcut" in d.box.text()
+    assert d.keys["editor"].text() == "Ctrl+Alt+E"  # F-60: the fifth shortcut, checked like the others
+    d.keys["editor"].setText("ctrl+alt+r")
+    d.accept()
+    assert d.isVisible() and "Region and Open editor have the same shortcut" in d.box.text()
+    d.keys["editor"].setText("Ctrl+Alt+E")
     d.keys["window"].setText("Ctrl+Alt+Q")
     d.number.setChecked(False)
     d.folder.setText(str(tmp_path / "pics"))

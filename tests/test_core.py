@@ -249,8 +249,9 @@ def test_default_settings(qapp):
     s = default_settings()
     assert Path(s["capture_dir"]).name == "screenshot"
     assert s["hotkeys"] == {"region": "Ctrl+Alt+R", "window": "Ctrl+Alt+W",
-                            "fullscreen": "Ctrl+Alt+F", "steps": "Ctrl+Alt+S"}
+                            "fullscreen": "Ctrl+Alt+F", "steps": "Ctrl+Alt+S", "editor": "Ctrl+Alt+E"}
     assert s["steps"] == {"ring": True, "number": True}
+    assert s["editor"]["strip"] == 120
 
 
 def test_settings_file_of_0_2_gets_the_new_defaults(qapp, tmp_path):
@@ -258,8 +259,19 @@ def test_settings_file_of_0_2_gets_the_new_defaults(qapp, tmp_path):
     path.write_text(json.dumps({"capture_dir": "/x", "hotkeys": {"region": "Alt+X", "fullscreen": "Alt+Y"}}),
                     encoding="utf-8")
     s = load_settings(path)
-    assert s["hotkeys"] == {"region": "Alt+X", "window": "Ctrl+Alt+W", "fullscreen": "Alt+Y", "steps": "Ctrl+Alt+S"}
+    assert s["hotkeys"] == {"region": "Alt+X", "window": "Ctrl+Alt+W", "fullscreen": "Alt+Y", "steps": "Ctrl+Alt+S",
+                            "editor": "Ctrl+Alt+E"}  # F-60: older files get the new shortcut
     assert s["steps"] == {"ring": True, "number": True}
+
+
+def test_settings_strip_size(qapp, tmp_path, caplog):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"editor": {"strip": 240}}), encoding="utf-8")
+    assert load_settings(path)["editor"]["strip"] == 240
+    for bad in (200, True, "240"):
+        path.write_text(json.dumps({"editor": {"strip": bad}}), encoding="utf-8")
+        assert load_settings(path)["editor"]["strip"] == 120
+    assert "editor.strip must be one of [120, 180, 240, 300]" in caplog.text
 
 
 def test_settings_steps_mark_switches(qapp, tmp_path, caplog):

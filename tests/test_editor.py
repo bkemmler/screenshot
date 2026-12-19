@@ -473,3 +473,315 @@ def test_unreadable_capture_keeps_the_current_one(ed, tmp_path, caplog):
     ed.open_capture(good, None)
     ed.open_entry(bad)
     assert ed.entry == good and "Could not open" in ed.problems[0] and "could not read" in caplog.text
+
+
+# --- open editor (F-60) ------------------------------------------------------------------------
+
+def active(ed):
+    assert QtTest.QTest.qWaitForWindowActive(ed)  # shortcuts and focus need the real focus
+
+
+def test_open_editor_shows_the_newest_capture_with_the_focus_in_the_image(ed, tmp_path):
+    out = tmp_path / "out"
+    make_image(out / "2026-12-18_10-00-00_region.png", "blue")
+    newest = make_image(out / "2026-12-18_10-00-01_region.png", "green")
+    ed.open_latest()
+    active(ed)
+    assert ed.isVisible() and ed.entry == newest and ed.strip.count() == 2 and ed.view.hasFocus()
+
+
+def test_open_editor_shows_a_newest_recording_at_its_first_image(ed, tmp_path):
+    out = tmp_path / "out"
+    make_image(out / "2026-12-18_10-00-00_region.png", "blue")
+    folder = out / "2026-12-18_10-00-01_steps"
+    make_image(folder / "001.png", "red")
+    make_image(folder / "002.png", "green")
+    ed.open_latest()
+    assert ed.entry == folder and ed.page == 0 and ed.image.pixelColor(5, 5) == QtGui.QColor("red")
+
+
+def test_open_editor_on_an_open_window_keeps_image_and_annotations(ed, tmp_path):
+    out = tmp_path / "out"
+    first = make_image(out / "2026-12-18_10-00-00_region.png")
+    ed.open_latest()
+    frame = add_shape(ed, "frame", 20, 20, 80, 60)
+    make_image(out / "2026-12-18_10-00-01_region.png")  # newer, but the window is open
+    ed.open_latest()
+    assert ed.entry == first and frame.scene() is ed.scene and ed.stack.count() == 1
+    assert not edited_path(first).exists()  # nothing was saved or reloaded
+
+
+def test_open_editor_on_an_empty_folder_and_nothing_crashes(ed, tmp_path, monkeypatch, caplog):
+    caplog.set_level("INFO", "screenshot")
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", staticmethod(lambda *a: pytest.fail("dialog")))
+    ed.open_latest()
+    active(ed)
+    assert ed.isVisible() and ed.background is None and ed.windowTitle() == "screenshot" and ed.strip.count() == 0
+    assert "the capture folder is empty" in caplog.text
+    QtGui.QGuiApplication.clipboard().clear()
+    ed.copy()
+    ed.save_as()
+    ed.save_clicked()
+    assert QtGui.QGuiApplication.clipboard().image().isNull() and "nothing to copy or save" in caplog.text
+    for tool in ("number", "text", "frame", "crop", "select"):
+        ed.set_tool(tool)
+        QtTest.QTest.mouseClick(ed.view.viewport(), Qt.MouseButton.LeftButton, pos=QtCore.QPoint(50, 50))
+    assert ed.scene.items() == [] and ed.stack.count() == 0
+    for key, mods in ((Qt.Key.Key_Plus, Qt.KeyboardModifier.ControlModifier),
+                      (Qt.Key.Key_1, Qt.KeyboardModifier.ControlModifier), (Qt.Key.Key_Home, Qt.KeyboardModifier.NoModifier),
+                      (Qt.Key.Key_End, Qt.KeyboardModifier.NoModifier), (Qt.Key.Key_PageDown, Qt.KeyboardModifier.NoModifier)):
+        QtTest.QTest.keyClick(ed.view, key, mods)
+    assert ed.zoom is None and ed.windowTitle() == "screenshot" and ed.problems == []
+
+
+def test_open_editor_after_closing_shows_the_newest_again(ed, tmp_path):
+    out = tmp_path / "out"
+    first = make_image(out / "2026-12-18_10-00-00_region.png")
+    ed.open_latest()
+    ed.close()
+    newest = make_image(out / "2026-12-18_10-00-01_region.png")
+    ed.open_latest()
+    assert ed.entry == newest
+    for p in out.iterdir():
+        p.unlink()
+    ed.close()
+    ed.open_latest()  # the folder is empty now: no image any more
+    assert ed.background is None and ed.entry is None and first not in ed.pages
+
+
+# --- zoom (F-61) -------------------------------------------------------------------------------
+
+def zoomed_editor(ed, tmp_path, size=(400, 300)):
+    ed.resize(800, 600)
+    ed.open_capture(make_image(tmp_path / "out" / "2026-12-18_10-00-00_region.png", size=size), None)
+    active(ed)
+    ed.view.setFocus()
+
+
+def wheel(widget, pos, dy, mods=Qt.KeyboardModifier.NoModifier, dx=0):
+    e = QtGui.QWheelEvent(QtCore.QPointF(pos), QtCore.QPointF(widget.mapToGlobal(pos)), QtCore.QPoint(),
+                          QtCore.QPoint(dx, dy), Qt.MouseButton.NoButton, mods, Qt.ScrollPhase.NoScrollPhase, False)
+    QtWidgets.QApplication.sendEvent(widget, e)
+
+
+def test_zoom_range_title_and_fitted_state(ed, tmp_path):
+    zoomed_editor(ed, tmp_path)
+    assert ed.zoom is None and ed.view.transform().m11() == 1  # small image: fitted is 100 %, as before
+    ed.set_zoom(2)
+    assert ed.zoom == 2 and ed.windowTitle().endswith("2026-12-18_10-00-00_region.png – 200 %")
+    ed.set_zoom(50)
+    assert ed.zoom == 8 and ed.windowTitle().endswith("– 800 %")
+    ed.set_zoom(0.5)  # below fitted: fitted
+    assert ed.zoom is None and ed.view.transform().m11() == 1 and "%" not in ed.windowTitle()
+
+
+def test_zoom_keys(ed, tmp_path):
+    zoomed_editor(ed, tmp_path, size=(3000, 2000))
+    fitted = ed.view.transform().m11()
+    assert fitted < 1
+    ctrl = Qt.KeyboardModifier.ControlModifier
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Plus, ctrl)
+    assert ed.zoom == pytest.approx(fitted * 1.25)
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Plus, ctrl | Qt.KeyboardModifier.KeypadModifier)
+    assert ed.zoom == pytest.approx(fitted * 1.25 ** 2)
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Equal, ctrl)  # + without Shift on a US keyboard
+    assert ed.zoom == pytest.approx(fitted * 1.25 ** 3)
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Minus, ctrl)
+    assert ed.zoom == pytest.approx(fitted * 1.25 ** 2)
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_1, ctrl)
+    assert ed.zoom == 1 and ed.windowTitle().endswith("– 100 %")
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_0, ctrl)
+    assert ed.zoom is None and ed.view.transform().m11() == pytest.approx(fitted)
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Minus, ctrl)  # not below fitted
+    assert ed.zoom is None
+
+
+def test_ctrl_wheel_zooms_at_the_pointer_and_the_wheel_scrolls(ed, tmp_path):
+    zoomed_editor(ed, tmp_path, size=(3000, 2000))
+    fitted = ed.view.transform().m11()
+    vp, at = ed.view.viewport(), ed.view.mapFromScene(P(1000, 700))
+    under = ed.view.mapToScene(at)
+    wheel(vp, at, 120 * 3, Qt.KeyboardModifier.ControlModifier)
+    assert ed.zoom == pytest.approx(fitted * 1.25 ** 3)
+    assert QtCore.QLineF(ed.view.mapToScene(at), under).length() < 3  # same image point under the pointer
+    v, h = ed.view.verticalScrollBar(), ed.view.horizontalScrollBar()
+    before = (h.value(), v.value())
+    wheel(vp, at, -120)
+    assert v.value() > before[1] and h.value() == before[0]
+    wheel(vp, at, -120, Qt.KeyboardModifier.ShiftModifier)
+    assert h.value() > before[0] and ed.zoom == pytest.approx(fitted * 1.25 ** 3)
+
+
+def test_middle_button_pans_and_the_left_button_still_draws(ed, tmp_path):
+    zoomed_editor(ed, tmp_path)
+    ed.set_zoom(4)
+    ed.set_tool("frame")
+    vp = ed.view.viewport()
+    h, v = ed.view.horizontalScrollBar(), ed.view.verticalScrollBar()
+    h.setValue(h.maximum() // 2)
+    v.setValue(v.maximum() // 2)
+    before = (h.value(), v.value())
+    QtTest.QTest.mousePress(vp, Qt.MouseButton.MiddleButton, pos=QtCore.QPoint(200, 200))
+    QtTest.QTest.mouseMove(vp, QtCore.QPoint(150, 170))
+    QtTest.QTest.mouseRelease(vp, Qt.MouseButton.MiddleButton, pos=QtCore.QPoint(150, 170))
+    assert (h.value(), v.value()) == (before[0] + 50, before[1] + 30) and annotations(ed) == []
+    assert ed.tool == "frame" and vp.cursor().shape() == Qt.CursorShape.CrossCursor
+    origin = ed.view.mapToScene(QtCore.QPoint(0, 0)).toPoint()
+    p1, p2 = P(origin.x() + 10, origin.y() + 10), P(origin.x() + 40, origin.y() + 30)
+    QtTest.QTest.mousePress(vp, Qt.MouseButton.LeftButton, pos=ed.view.mapFromScene(p1))
+    QtTest.QTest.mouseMove(vp, ed.view.mapFromScene(p2))
+    QtTest.QTest.mouseRelease(vp, Qt.MouseButton.LeftButton, pos=ed.view.mapFromScene(p2))
+    [frame] = annotations(ed)
+    assert frame.rect() == QtCore.QRectF(p1, p2)  # image pixels at any zoom
+    ed.set_tool("select")
+    QtTest.QTest.mouseClick(vp, Qt.MouseButton.LeftButton, pos=ed.view.mapFromScene(P(p1.x() + 15, p1.y())))
+    assert frame.isSelected()  # hit on its line at 400 %
+
+
+def test_resize_keeps_the_zoom_and_refits_only_when_fitted(ed, tmp_path):
+    zoomed_editor(ed, tmp_path, size=(3000, 2000))
+    fitted = ed.view.transform().m11()
+    ed.resize(600, 500)
+    QtWidgets.QApplication.processEvents()
+    assert ed.zoom is None and ed.view.transform().m11() < fitted  # refitted
+    ed.set_zoom(2)
+    ed.resize(700, 550)
+    QtWidgets.QApplication.processEvents()
+    assert ed.zoom == 2 and ed.view.transform().m11() == 2
+
+
+def test_paging_keeps_the_zoom_and_another_image_fits(ed, tmp_path):
+    ed.resize(800, 600)
+    folder = tmp_path / "out" / "2026-12-18_10-00-00_steps"
+    for n in (1, 2, 3):
+        make_image(folder / f"{n:03d}.png", size=(600, 400))
+    other = make_image(tmp_path / "out" / "2026-12-18_10-00-01_region.png", size=(600, 400))
+    ed.open_steps(folder)
+    active(ed)
+    ed.set_zoom(3)
+    h, v = ed.view.horizontalScrollBar(), ed.view.verticalScrollBar()
+    h.setValue(321)
+    v.setValue(123)
+    ed.next_action.trigger()
+    assert ed.page == 1 and ed.zoom == 3 and (h.value(), v.value()) == (321, 123)
+    assert ed.windowTitle().endswith("2 / 3 – 300 %")
+    ed.view.setFocus()
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_End)
+    assert ed.page == 2 and ed.zoom == 3 and (h.value(), v.value()) == (321, 123)
+    ed.open_entry(other)
+    assert ed.zoom is None and "%" not in ed.windowTitle()
+
+
+# --- strip sizes (F-62) ------------------------------------------------------------------------
+
+def stored(tmp_path):
+    return json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))["editor"]["strip"]
+
+
+def test_strip_sizes_are_remembered_and_rendered(ed, tmp_path, caplog):
+    caplog.set_level("INFO", "screenshot")
+    ed.resize(1000, 800)
+    ed.open_capture(make_image(tmp_path / "out" / "2026-12-18_10-00-00_region.png", size=(400, 240)), None)
+    assert ed.strip.iconSize() == QtCore.QSize(120, 72) and ed.strip.height() == 72 + editor_module.LABEL_H
+    for size in ((180, 108), (240, 144), (300, 180)):
+        ed.strip_step(1)
+        assert ed.strip.iconSize() == QtCore.QSize(*size) and ed.strip.height() == size[1] + editor_module.LABEL_H
+        assert ed.strip.item(0).icon().availableSizes() == [QtCore.QSize(*size)]  # rendered anew
+    ed.strip_step(1)  # there is no larger one
+    assert stored(tmp_path) == 300 and ed.size() == QtCore.QSize(1000, 800)  # the window keeps its size
+    assert "editor: strip size 300x180" in caplog.text
+    settings = default_settings()
+    settings["editor"]["strip"] = 240
+    other = Editor(settings, tmp_path / "s.json", tmp_path)
+    other.resize(1000, 800)
+    other.fit_strip()
+    assert other.strip.iconSize() == QtCore.QSize(240, 144)  # the remembered size at the next start
+
+
+def test_strip_size_falls_back_when_the_window_shrinks(ed, tmp_path):
+    ed.resize(1000, 800)
+    ed.show()  # a hidden window gets its resize events only when shown
+    ed.strip_step(1)
+    ed.strip_step(1)
+    ed.strip_step(1)
+    ed.resize(1000, 400)  # half: 200, room for 240x144 (192) only
+    QtWidgets.QApplication.processEvents()
+    assert ed.strip.iconSize() == QtCore.QSize(240, 144) and stored(tmp_path) == 300
+    ed.resize(1000, 200)  # the layout stops the window earlier; the strip still keeps to half of it
+    QtWidgets.QApplication.processEvents()
+    assert ed.strip.iconSize().width() < 240 and ed.strip.height() <= ed.height() / 2
+    ed.resize(1000, 800)  # the wish comes back
+    QtWidgets.QApplication.processEvents()
+    assert ed.strip.iconSize() == QtCore.QSize(300, 180)
+    ed.resize(1000, 400)
+    QtWidgets.QApplication.processEvents()
+    ed.strip_step(1)  # 300x180 would take more than half the window
+    assert ed.strip.iconSize() == QtCore.QSize(240, 144) and stored(tmp_path) == 300
+
+
+def test_ctrl_wheel_and_keys_on_the_strip(ed, tmp_path):
+    ed.resize(1000, 800)
+    make_image(tmp_path / "out" / "2026-12-18_10-00-00_region.png")
+    ed.open_latest()
+    active(ed)
+    vp = ed.strip.viewport()
+    wheel(vp, QtCore.QPoint(10, 10), 60, Qt.KeyboardModifier.ControlModifier)  # half a notch: nothing yet
+    assert ed.strip.iconSize().width() == 120
+    wheel(vp, QtCore.QPoint(10, 10), 60, Qt.KeyboardModifier.ControlModifier)
+    assert ed.strip.iconSize().width() == 180 and ed.zoom is None
+    ctrl = Qt.KeyboardModifier.ControlModifier
+    ed.strip.setFocus()
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Plus, ctrl)
+    assert ed.strip.iconSize().width() == 240 and ed.zoom is None
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Minus, ctrl)
+    assert ed.strip.iconSize().width() == 180
+    ed.view.setFocus()
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Plus, ctrl)  # in the image: the image zoom
+    assert ed.strip.iconSize().width() == 180 and ed.zoom == pytest.approx(1.25)
+
+
+# --- keyboard (F-63) ---------------------------------------------------------------------------
+
+def test_f6_and_escape_move_the_focus(ed, tmp_path, monkeypatch):
+    strip_with_three(ed, tmp_path, monkeypatch)
+    ed.view.setFocus()
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_F6)
+    assert ed.strip.hasFocus()
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_F6)
+    assert ed.view.hasFocus()
+    ed.set_tool("frame")
+    ed.strip.setFocus()
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Escape)
+    assert ed.view.hasFocus() and ed.tool == "frame"  # back to the image, the tool stays
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Escape)
+    assert ed.tool == "select"  # in the image as before
+
+
+def test_home_and_end_page_in_the_image_and_move_the_mark_in_the_strip(ed, tmp_path, monkeypatch):
+    _older, folder, _newest, opened = strip_with_three(ed, tmp_path, monkeypatch)
+    ed.open_entry(folder)
+    ed.view.setFocus()
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_End)
+    assert ed.page == 1 and ed.image.pixelColor(5, 5) == QtGui.QColor("green")
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Home)
+    assert ed.page == 0 and ed.image.pixelColor(5, 5) == QtGui.QColor("red")
+    ed.strip.setFocus()
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_End)
+    assert ed.strip.currentRow() == 2 and ed.page == 0 and ed.entry == folder  # list meaning, nothing opens
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Home)
+    assert ed.strip.currentRow() == 0 and ed.page == 0
+
+
+def test_home_while_editing_a_caption_moves_the_text_cursor(ed, tmp_path):
+    folder = tmp_path / "out" / "2026-12-18_10-00-00_steps"
+    for n in (1, 2):
+        make_image(folder / f"{n:03d}.png")
+    ed.open_steps(folder)
+    active(ed)
+    ed.go(1)
+    ed.set_tool("text")
+    QtTest.QTest.mouseClick(ed.view.viewport(), Qt.MouseButton.LeftButton, pos=ed.view.mapFromScene(P(20, 20)))
+    QtTest.QTest.keyClicks(ed.view, "ab")
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Home)
+    QtTest.QTest.keyClicks(ed.view, "X")
+    assert ed.page == 1 and ed.scene.focusItem().toPlainText() == "Xab"
