@@ -1,4 +1,4 @@
-"""Editor on the offscreen platform (F-17, F-20 to F-28, F-32 to F-36, F-60 to F-68)."""
+"""Editor on the offscreen platform (F-17, F-20 to F-28, F-32 to F-36, F-60 to F-69)."""
 import html
 import json
 import math
@@ -937,6 +937,133 @@ def test_the_focus_frame_keeps_the_layout(ed, tmp_path, monkeypatch):
     QtWidgets.QApplication.processEvents()
     assert (ed.view.geometry(), ed.view.viewport().geometry(), ed.strip.geometry()) == geometry
     assert "#0078d4" in ed.centralWidget().styleSheet()
+
+
+# --- strip pages (F-69) ------------------------------------------------------------------------
+
+def many_captures(tmp_path, n):
+    """`n` captures, newest first as the strip lists them."""
+    paths = [make_image(tmp_path / "out" / f"2026-12-18_10-{i // 60:02d}-{i % 60:02d}_region.png", size=(20, 12))
+             for i in range(n)]
+    return paths[::-1]
+
+
+def kinds(ed):
+    """The strip as '<' (newer), '>' (older) and 'c' (capture)."""
+    data = [ed.strip.item(r).data(Qt.ItemDataRole.UserRole) for r in range(ed.strip.count())]
+    return "".join({-1: "<", 1: ">"}.get(d, "c") if isinstance(d, int) else "c" for d in data)
+
+
+def test_strip_pages_show_triangles_only_where_there_are_more(ed, tmp_path):
+    captures = many_captures(tmp_path, 20)
+    ed.open_capture(captures[0], None)
+    assert kinds(ed) == "c" * 20  # one full page: no triangle
+    captures = many_captures(tmp_path, 45)
+    ed.open_capture(captures[0], None)
+    assert kinds(ed) == "c" * 20 + ">" and ed.strip.item(20).toolTip() == "Older captures"
+    assert ed.strip.item(20).text() == "" and ed.strip.item(20).data(Qt.ItemDataRole.AccessibleTextRole) == "Older captures"
+    ed.page_strip(1)
+    assert kinds(ed) == "<" + "c" * 20 + ">" and ed.strip.item(0).toolTip() == "Newer captures"
+    assert ed.strip.item(1).toolTip() == captures[20].name
+    ed.page_strip(1)
+    assert kinds(ed) == "<" + "c" * 5  # the last page holds the rest
+    assert ed.strip.item(5).toolTip() == captures[44].name and ed.entry == captures[0]
+
+
+def test_a_triangle_pages_without_opening_and_sets_the_mark(ed, tmp_path, monkeypatch, caplog):
+    caplog.set_level("INFO", "screenshot")
+    captures = many_captures(tmp_path, 45)
+    ed.resize(800, 600)
+    ed.open_capture(captures[0], None)
+    active(ed)
+    opened = []
+    monkeypatch.setattr(ed, "open_entry", opened.append)
+    ed.strip.itemClicked.emit(ed.strip.item(20))  # click on "Older captures"
+    assert ed.strip_page == 1 and ed.entry == captures[0] and opened == []
+    assert ed.strip.currentRow() == 1 and ed.strip.horizontalScrollBar().value() == 0  # at the start, first capture
+    assert "editor: strip page 2 of 3" in caplog.text
+    ed.strip.setFocus()
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_End)
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Return)  # Enter on "Older captures"
+    assert ed.strip_page == 2 and ed.strip.currentRow() == 1 and opened == [] and ed.strip.hasFocus()
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Home)
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Return)  # Enter on "Newer captures": going back
+    QtWidgets.QApplication.processEvents()  # nothing scrolls it away later
+    bar = ed.strip.horizontalScrollBar()
+    assert ed.strip_page == 1 and ed.strip.currentRow() == 20 and bar.value() == bar.maximum() > 0  # at the end, last capture
+    assert ed.strip.viewport().rect().intersects(ed.strip.visualItemRect(ed.strip.item(21)))  # the triangle in view
+    assert ed.strip.currentItem().toolTip() == captures[39].name
+    ed.strip.itemClicked.emit(ed.strip.item(0))
+    assert ed.strip_page == 0 and ed.strip.currentRow() == 19 and ed.entry == captures[0] and opened == []
+    assert "editor: strip page 1 of 3" in caplog.text
+
+
+def test_left_and_right_in_the_image_cross_the_pages_and_stop_at_the_ends(ed, tmp_path):
+    captures = many_captures(tmp_path, 45)
+    ed.open_capture(captures[0], None)
+    active(ed)
+    ed.view.setFocus()
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Left)  # the very newest: nothing
+    assert ed.entry == captures[0] and ed.strip_page == 0
+    ed.open_entry(captures[19])
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Right)  # last of page one: first of page two
+    assert ed.entry == captures[20] and ed.strip_page == 1 and ed.strip.currentRow() == 1 and kinds(ed)[0] == "<"
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Left)  # and back, over the triangle
+    assert ed.entry == captures[19] and ed.strip_page == 0 and ed.strip.currentRow() == 19
+    ed.open_entry(captures[44])
+    assert ed.strip_page == 2 and ed.strip.currentItem().toolTip() == captures[44].name
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Right)  # the very oldest: nothing
+    assert ed.entry == captures[44] and ed.problems == []
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Left)
+    assert ed.entry == captures[43] and ed.strip_page == 2
+    ed.page_strip(-1)
+    ed.page_strip(-1)  # the strip shows another page than the image
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Left)  # starts from the image shown, the strip follows
+    assert ed.entry == captures[42] and ed.strip_page == 2
+
+
+def test_a_new_capture_and_open_editor_return_the_strip_to_page_one(ed, tmp_path):
+    captures = many_captures(tmp_path, 45)
+    ed.open_latest()
+    ed.page_strip(1)
+    ed.page_strip(1)
+    newest = make_image(tmp_path / "out" / "2026-12-18_11-00-00_region.png", size=(20, 12))
+    ed.open_capture(newest, None)
+    assert ed.strip_page == 0 and ed.strip.currentRow() == 0 and ed.entry == newest
+    ed.page_strip(1)
+    ed.open_latest()  # the window is open: the image stays, the strip returns
+    assert ed.strip_page == 0 and kinds(ed) == "c" * 20 + ">" and ed.entry == newest
+    ed.open_entry(captures[30])
+    pixmap = QtGui.QPixmap(50, 40)
+    pixmap.fill(QtGui.QColor("blue"))
+    ed.open_capture(None, pixmap)  # a capture that could not be saved
+    assert ed.strip_page == 0
+    ed.open_entry(captures[30])
+    ed.close()
+    ed.open_latest()  # a closed window: the newest
+    assert ed.strip_page == 0 and ed.entry == newest
+
+
+def test_the_triangles_grow_with_the_strip(ed, tmp_path):
+    captures = many_captures(tmp_path, 45)
+    ed.resize(1000, 800)
+    ed.open_capture(captures[0], None)
+    ed.page_strip(1)
+    for size in editor_module.THUMBS:
+        while ed.strip.iconSize().width() < size[0]:
+            ed.strip_step(1)
+        assert ed.strip.iconSize() == QtCore.QSize(*size)
+        images = []
+        for row in (0, ed.strip.count() - 1):
+            icon = ed.strip.item(row).icon()
+            assert QtCore.QSize(*size) in icon.availableSizes()
+            image = icon.pixmap(QtCore.QSize(*size)).toImage()
+            assert image.size() == QtCore.QSize(*size)
+            alpha = [x for x in range(size[0]) for y in range(size[1]) if image.pixelColor(x, y).alpha() > 128]
+            assert max(alpha) - min(alpha) > size[1] / 3  # drawn, about half the height wide
+            images.append(sum(alpha) / len(alpha) - size[0] / 2)  # the base side has more pixels
+        assert images[0] > 0 > images[1]  # newer points left, older right
+    assert kinds(ed) == "<" + "c" * 20 + ">"  # the page stays with the size
 
 
 # --- focus on showing, green frame for Steps (F-66) -------------------------------------------

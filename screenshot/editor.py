@@ -1,4 +1,4 @@
-"""Editor window (F-05, F-17, F-20 to F-28, F-32 to F-36, F-60 to F-68).
+"""Editor window (F-05, F-17, F-20 to F-28, F-32 to F-36, F-60 to F-69).
 
 Scene coordinates are image pixels. The background is the capture; annotations are items on
 top of it. Nothing but the rendered image is ever written (no project format, F-34).
@@ -16,7 +16,7 @@ Qt = QtCore.Qt
 # shortcut: fixed block size in image pixels; text much larger than ~40 px may stay guessable,
 # make the block depend on the blurred height if users blur big headings.
 BLOCK = 16
-STRIP_SIZE = 20  # latest captures in the strip (F-26)
+STRIP_SIZE = 20  # captures per page of the strip (F-26, F-69)
 LABEL_H = 48     # strip height above the thumbnail: label and margins
 ZOOM_STEP = 1.25  # F-61: one key press or wheel notch
 MAX_ZOOM = 8.0
@@ -49,6 +49,7 @@ HELP_KEYS = [
     (("Down", "F6"), "In the image: focus to the strip"),
     (("Left", "Right", "Home", "End"), "In the strip: move the mark"),
     (("Return",), "In the strip: open the marked capture"),
+    (("Return",), "In the strip, on a triangle: show the newer / older captures"),
     (("Up", "F6"), "In the strip: focus to the image"),
     (("Ctrl++", "Ctrl+-"), "In the strip: change the thumbnail size"),
     (("Esc",), "Close the key help, end editing a text, back to Select, otherwise close the editor"),
@@ -78,12 +79,15 @@ ICONS = {
     "Next >": "< Prev",
     "Always on top": [("line", 9, 3, 15, 3), ("line", 10, 3, 10, 10, 7, 14, 17, 14, 14, 10, 14, 3), ("line", 12, 14, 12, 21)],
     "?": [("arc", 7, 3, 10, 10, 180, -270), ("line", 12, 13, 12, 16), ("dot", 12, 20, 1.5)],
+    # F-69: the strip entries that page, drawn at thumbnail size
+    "Older captures": [("fill", 8, 4, 18, 12, 8, 20)],
+    "Newer captures": "Older captures",
 }
 
 
-def toolbar_icon(name, palette):
+def toolbar_icon(name, palette, size=QtCore.QSize(24, 24)):
     """F-68: the icon `name` of ICONS in the palette's button text colour, normal and disabled,
-    for 1x and 2x screens."""
+    for 1x and 2x screens. A larger `size` scales the 24 px grid to its height, centred (F-69)."""
     mirrored = isinstance(ICONS[name], str)
     commands = ICONS[ICONS[name]] if mirrored else ICONS[name]
     icon = QtGui.QIcon()
@@ -92,11 +96,13 @@ def toolbar_icon(name, palette):
         colour = palette.color(group, QtGui.QPalette.ColorRole.ButtonText)
         pen = QtGui.QPen(colour, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
         for ratio in (1, 2):
-            pixmap = QtGui.QPixmap(24 * ratio, 24 * ratio)
+            pixmap = QtGui.QPixmap(size * ratio)
             pixmap.setDevicePixelRatio(ratio)
             pixmap.fill(Qt.GlobalColor.transparent)
             p = QtGui.QPainter(pixmap)
             p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+            p.translate((size.width() - size.height()) / 2, 0)
+            p.scale(size.height() / 24, size.height() / 24)
             if mirrored:
                 p.translate(24, 0)
                 p.scale(-1, 1)
@@ -137,8 +143,8 @@ def step_images(folder):
 
 
 def latest_captures(folder, n=STRIP_SIZE):
-    """The newest `n` captures in `folder`, newest first: image files and Steps folders named
-    by screenshot. Names start with the time stamp, so name order is time order."""
+    """The newest `n` captures in `folder` (all for None), newest first: image files and Steps
+    folders named by screenshot. Names start with the time stamp, so name order is time order."""
     try:
         entries = [p for p in folder.iterdir()
                    if CAPTURE_NAME.fullmatch(p.name) and p.is_dir() == p.name.split("_")[2].startswith("steps")]
@@ -566,6 +572,8 @@ class Editor(QtWidgets.QMainWindow):
         self.path = None      # original of the image shown
         self.warned = False   # a failed silent save was reported for this image
         self.thumbs = {}
+        self.captures = []    # all captures of the folder as listed for the strip, newest first
+        self.strip_page = 0   # F-69: page of the strip, 0 = newest
         self.tool = "select"
         self.zoom = None      # F-61: scale of the view; None while the image is fitted
         self.strip_wheel = 0  # Ctrl+wheel over the strip not yet turned into a size step (F-62)
@@ -715,8 +723,13 @@ class Editor(QtWidgets.QMainWindow):
 
     def open_latest(self):
         """F-60: an open window only comes to the front and keeps its image; otherwise the
-        newest capture of the folder (a Steps recording at its first image), or no image."""
-        if not self.isVisible():
+        newest capture of the folder (a Steps recording at its first image), or no image.
+        Either way the strip returns to page one (F-69)."""
+        if self.isVisible():
+            if self.strip_page:
+                self.strip_page = 0
+                self.refresh_strip()
+        else:
             latest = latest_captures(self.out, 1)
             log.info("editor: open %s", latest[0] if latest else "without an image, the capture folder is empty")
             if not latest:
@@ -739,8 +752,14 @@ class Editor(QtWidgets.QMainWindow):
         self.refresh_strip()
 
     def open_item(self, item):
-        if item is not None:
-            self.open_entry(Path(item.data(Qt.ItemDataRole.UserRole)))
+        """A strip entry: a capture (its path) or a triangle (its page step, F-69)."""
+        if item is None:
+            return
+        data = item.data(Qt.ItemDataRole.UserRole)
+        if isinstance(data, int):
+            self.page_strip(data)
+        else:
+            self.open_entry(Path(data))
 
     def open_entry(self, path):
         """A click in the strip (F-26) or Enter on its marked entry (F-29). The focus stays where
@@ -761,7 +780,7 @@ class Editor(QtWidgets.QMainWindow):
         if not self.show_page(0):
             self.entry, self.pages, self.fallback = old
             return
-        self.refresh_strip()
+        self.refresh_strip(follow=True)
         self.present()
 
     def go(self, step):
@@ -909,13 +928,13 @@ class Editor(QtWidgets.QMainWindow):
         (self.view if self.strip.hasFocus() else self.strip).setFocus()
 
     def open_neighbour(self, step):
-        """F-64: open the entry left (-1) or right (+1) of the one shown in the strip, as a click
-        would (F-36). An image not in the strip (unsaved capture, no image, another capture
-        folder) counts as standing before the first entry: Right opens the newest."""
-        entries = [self.strip.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.strip.count())]
-        i = (entries.index(str(self.entry)) if self.entry is not None and str(self.entry) in entries else -1) + step
-        if 0 <= i < len(entries):
-            self.open_item(self.strip.item(i))
+        """F-64: open the capture before (-1) or after (+1) the one shown in the strip's order, as
+        a click would (F-36); across the strip's pages, the strip follows (F-69). An image not in
+        the folder (unsaved capture, no image, another capture folder) counts as standing before
+        the first capture: Right opens the newest."""
+        i = (self.captures.index(self.entry) if self.entry in self.captures else -1) + step
+        if 0 <= i < len(self.captures):
+            self.open_entry(self.captures[i])
 
     def show_help(self):
         """F-65: the editor keys and the global shortcuts as currently set; F1, Esc or a click closes it."""
@@ -943,10 +962,20 @@ class Editor(QtWidgets.QMainWindow):
 
     # --- strip (F-26) -----------------------------------------------------------------------
 
-    def refresh_strip(self):
+    def refresh_strip(self, follow=False):
+        """List the folder and show the strip's page (F-69): a triangle for newer captures first,
+        one for older ones last. `follow`: the page with the entry shown, page one if it is not
+        in the folder."""
         self.strip.clear()
+        self.captures = latest_captures(self.out, None)
+        if follow:
+            self.strip_page = self.captures.index(self.entry) // STRIP_SIZE if self.entry in self.captures else 0
+        self.strip_page = min(self.strip_page, max(0, len(self.captures) - 1) // STRIP_SIZE)
+        start = self.strip_page * STRIP_SIZE
+        if start:
+            self.add_triangle(-1, "Newer captures")
         thumbs = {}
-        for path in latest_captures(self.out):
+        for path in self.captures[start:start + STRIP_SIZE]:
             icon = self.thumb(path, thumbs)
             label = path.name[11:19].replace("-", ":") + " " + path.name[20:].removesuffix(".png")
             item = QtWidgets.QListWidgetItem(icon, label)
@@ -955,7 +984,31 @@ class Editor(QtWidgets.QMainWindow):
             self.strip.addItem(item)
             if path == self.entry:
                 self.strip.setCurrentItem(item)
+        if start + STRIP_SIZE < len(self.captures):
+            self.add_triangle(1, "Older captures")
         self.thumbs = thumbs  # keep only what is still shown
+
+    def add_triangle(self, step, name):
+        """F-69: a strip entry that pages by `step`; it has no label, its name is the tooltip."""
+        item = QtWidgets.QListWidgetItem(toolbar_icon(name, self.palette(), self.strip.iconSize()), "")
+        item.setData(Qt.ItemDataRole.UserRole, step)
+        item.setData(Qt.ItemDataRole.AccessibleTextRole, name)
+        item.setToolTip(name)
+        self.strip.addItem(item)
+
+    def page_strip(self, step):
+        """F-69: show the next older (+1) or newer (-1) page; the image shown stays. The strip
+        is at the start of the page with the mark on its first capture, or going back at the
+        end with the mark on its last capture."""
+        self.strip_page += step
+        self.refresh_strip()
+        rows = [r for r in range(self.strip.count()) if isinstance(self.strip.item(r).data(Qt.ItemDataRole.UserRole), str)]
+        if rows:
+            self.strip.setCurrentRow(rows[0] if step > 0 else rows[-1])
+            self.strip.doItemsLayout()  # the list lays out later; the scroll range must be the new one now
+            bar = self.strip.horizontalScrollBar()
+            bar.setValue(bar.minimum() if step > 0 else bar.maximum())
+        log.info("editor: strip page %d of %d", self.strip_page + 1, max(1, math.ceil(len(self.captures) / STRIP_SIZE)))
 
     def fit_strip(self):
         """F-62: the remembered size, or the largest smaller one that keeps the strip at most

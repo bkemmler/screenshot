@@ -3,7 +3,7 @@
 Snagit-like capture tool for Linux (X11), macOS and Windows.
 **Version 1.3.0:** tray icon, reserved global hotkeys, region, window and fullscreen
 capture, step recording (Steps), automatic saving, the editor (open it any time, zoom,
-resizable strip, keyboard navigation), a settings dialog, optional autostart and a log
+resizable strip with pages, keyboard navigation), a settings dialog, optional autostart and a log
 file, built for all three platforms by GitHub Actions.
 
 ## Download and start
@@ -234,6 +234,7 @@ The help window lists the same lines as this table (it is built from one list in
 | `Down`, `F6` | In the image: focus to the strip |
 | `Left` / `Right`, `Home` / `End` | In the strip: move the mark |
 | `Enter` | In the strip: open the marked capture (a Steps recording at its first image); the focus stays in the strip |
+| `Enter` | In the strip, on a triangle: show the newer / older captures (a click does the same; see **Strip** below) |
 | `Up`, `F6` | In the strip: focus to the image |
 | `Ctrl++` / `Ctrl+-` | In the strip: change the thumbnail size |
 | `Esc` | Close the key help, end editing a text, back to Select, otherwise close the editor: each press does only the first of these that applies, in the image and in the strip. Closing works like the window's close button (annotations are saved silently); the program keeps running in the tray. |
@@ -274,17 +275,29 @@ the image without saving. There is no project format.
 **Clipboard:** after a capture the clipboard holds the unchanged image until you press Copy.
 Steps images are never put on the clipboard.
 
-**Strip:** below the image the latest 20 captures of the capture folder (newest first;
-a Steps recording counts as one entry). Click one to open it. With the strip focused
-(click it, `Down`, `Tab` or `F6` to it), the arrow keys, `Home` and `End` move the mark and
-`Enter` opens the marked entry (a Steps recording at its first image); the focus stays in
-the strip. `Up` or `F6` returns to the image.
+**Strip:** below the image the captures of the capture folder in pages of 20 (newest first;
+a Steps recording counts as one entry; the last page holds the rest). Click one to open it.
+With the strip focused (click it, `Down`, `Tab` or `F6` to it), the arrow keys, `Home` and
+`End` move the mark and `Enter` opens the marked entry (a Steps recording at its first
+image); the focus stays in the strip. `Up` or `F6` returns to the image.
 
-With the focus in the image, `Left` / `Right` open the entry left / right of the one shown,
-at once, and the mark follows; at either end nothing happens. Leaving the image saves its
-annotations as for a click in the strip. An image that is not in the strip (a capture that
-could not be saved, an editor without an image, an image from a previous capture folder)
-counts as standing before the first entry: `Right` opens the newest, `Left` does nothing.
+If there are older captures, the last entry of the strip is a triangle pointing right
+("Older captures"); from the second page on, the first entry is a triangle pointing left
+("Newer captures"). The triangles are as large as a thumbnail. A click on a triangle, or
+`Enter` on it, shows that page; the image shown stays. The strip then starts at the
+beginning of the new page with the mark on its first capture (going back to newer
+captures: at the end, with the mark on its last capture). A new capture and Open editor
+always return the strip to the first page; opening a capture shows the page it is on.
+
+With the focus in the image, `Left` / `Right` open the capture before / after the one shown,
+at once, and the mark follows. They continue across pages: `Right` on the last capture of a
+page shows the next page and opens its first capture, `Left` on the first capture the
+previous page and its last capture; the triangles are skipped. Only at the very newest and
+the very oldest capture nothing happens. They start from the image shown, even when the
+strip shows another page. Leaving the image saves its annotations as for a click in the
+strip. An image that is not in the capture folder (a capture that could not be saved, an
+editor without an image, an image from a previous capture folder) counts as standing before
+the newest capture: `Right` opens the newest, `Left` does nothing.
 
 The strip has four thumbnail sizes, 120×72, 180×108, 240×144 and 300×180, in one row; the
 strip is as high as the size needs and the window keeps its size. Change it with `Ctrl` +
@@ -514,7 +527,7 @@ placement on all four sides, on another screen or not at all, refused drags onto
 region, clicks on it, Pause/Resume, Stop, and Cancel deleting only the recording's own
 folder), the tray icon click, and the editor (all tools driven with
 simulated mouse and keys, undo/redo, blur, crop, saving rules, Steps paging, strip with
-click and `Enter`, settings memory, Open editor with and without captures and while
+click and `Enter`, strip pages with their triangles, settings memory, Open editor with and without captures and while
 capturing, zoom keys and wheel, middle-button panning, drawing while zoomed, strip sizes
 and their fallback, `F6` / `Esc` / `Home` / `End`, the focus frame colour as actually
 painted, the toolbar icons and tooltips), the settings dialog (validation, changing shortcuts with fallback when one is taken,

@@ -607,6 +607,8 @@ class App(QtCore.QObject):
             return [f"The capture folder {out} cannot be created: {e}"]
         if keys != self.settings["hotkeys"] or self.hotkeys is None or self.hotkeys.errors:
             errors = self.set_hotkeys(keys)
+        if out != self.editor.out:
+            self.editor.strip_page = 0  # F-69: a new folder starts at page one
         self.out = self.editor.out = out
         self.settings["capture_dir"] = capture_dir
         self.settings["steps"] = dict(steps)  # a new dict: a running recording keeps its mark
