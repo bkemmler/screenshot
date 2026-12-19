@@ -114,10 +114,10 @@ Agreed with the client on 2026-12-19. On macOS `Cmd` stands in for `Ctrl` in the
 
 | No. | Requirement | Status | Note |
 |---|---|---|---|
-| F-60 | **Open editor:** a tray menu entry "Open editor" and a global shortcut (default `Ctrl+Alt+E`, changeable in the settings dialog like the others, F-41/F-42) open the editor with the latest capture of the capture folder (a Steps recording at its first image); with an empty folder the window opens without an image. If the editor is already open, it only comes to the front and keeps its image and annotations. The focus is in the image. During a selection or a Steps recording the command is ignored and logged. The left click on the tray icon still starts region (F-45). | ⬜ open | M6 |
-| F-61 | **Zoom in the image:** `Ctrl`+wheel zooms at the pointer; `Ctrl`+`+` / `Ctrl`+`-` zoom in steps; `Ctrl`+`0` fits the image into the window; `Ctrl`+`1` shows 100 %. Range: from fitted to 800 %. No toolbar buttons. The zoom is shown in the window title behind the file name (e.g. "– 200 %"), nothing when fitted. Moving the zoomed image: wheel vertical, `Shift`+wheel horizontal, scroll bars, dragging with the middle mouse button; the left button stays with the tools. Every change of image fits again (F-28); paging within a Steps recording keeps zoom and position. | ⬜ open | M6 |
-| F-62 | **Larger strip:** the strip (F-26) has four sizes, thumbnails 120×72, 180×108, 240×144 and 300×180, one row, the strip as high as needed. The window keeps its size (F-28); a size is only available while the strip takes at most half the window height, and when the window shrinks the strip falls back to the largest size that fits. `Ctrl`+wheel over the strip changes the size; with the focus in the strip `Ctrl`+`+` / `Ctrl`+`-` do the same (with the focus in the image they zoom the image, F-61). The size is remembered in the settings file. | ⬜ open | M6 |
-| F-63 | **Keyboard:** `F6` moves the focus between image and strip; `Esc` in the strip returns to the image; after Enter the focus stays in the strip (F-29). Steps: `PageUp`/`PageDown` as before, new `Home` for the first and `End` for the last image, with the focus in the image. The tools stay mouse-operated; the arrow keys in the image get no new meaning. | ⬜ open | M6 |
+| F-60 | **Open editor:** a tray menu entry "Open editor" and a global shortcut (default `Ctrl+Alt+E`, changeable in the settings dialog like the others, F-41/F-42) open the editor with the latest capture of the capture folder (a Steps recording at its first image); with an empty folder the window opens without an image. If the editor is already open, it only comes to the front and keeps its image and annotations. The focus is in the image. During a selection or a Steps recording the command is ignored and logged. The left click on the tray icon still starts region (F-45). | 🔧 implemented | M6, `0be27e4` |
+| F-61 | **Zoom in the image:** `Ctrl`+wheel zooms at the pointer; `Ctrl`+`+` / `Ctrl`+`-` zoom in steps; `Ctrl`+`0` fits the image into the window; `Ctrl`+`1` shows 100 %. Range: from fitted to 800 %. No toolbar buttons. The zoom is shown in the window title behind the file name (e.g. "– 200 %"), nothing when fitted. Moving the zoomed image: wheel vertical, `Shift`+wheel horizontal, scroll bars, dragging with the middle mouse button; the left button stays with the tools. Every change of image fits again (F-28); paging within a Steps recording keeps zoom and position. | 🔧 implemented | M6, `0be27e4` |
+| F-62 | **Larger strip:** the strip (F-26) has four sizes, thumbnails 120×72, 180×108, 240×144 and 300×180, one row, the strip as high as needed. The window keeps its size (F-28); a size is only available while the strip takes at most half the window height, and when the window shrinks the strip falls back to the largest size that fits. `Ctrl`+wheel over the strip changes the size; with the focus in the strip `Ctrl`+`+` / `Ctrl`+`-` do the same (with the focus in the image they zoom the image, F-61). The size is remembered in the settings file. | 🔧 implemented | M6, `0be27e4` |
+| F-63 | **Keyboard:** `F6` moves the focus between image and strip; `Esc` in the strip returns to the image; after Enter the focus stays in the strip (F-29). Steps: `PageUp`/`PageDown` as before, new `Home` for the first and `End` for the last image, with the focus in the image. The tools stay mouse-operated; the arrow keys in the image get no new meaning. | 🔧 implemented | M6, `0be27e4` |
 
 ## 4. Not part of version 1
 
@@ -180,6 +180,7 @@ document and hands over the acceptance test. Implementation commits carry
 | M3 | Claude Opus 5.5 | 🔧 implemented | 0.3.0 | `e8607fd` | Linux: 2026-12-18; pending: Windows and macOS |
 | M4 | Claude Opus 5.5 | 🔧 implemented | 0.4.0 | `8d56d5e` | Linux: 2026-12-18; pending: Windows and macOS |
 | M5 | Claude Opus 5.5 | 🔧 implemented | 1.0.0 | `7e8c478`, `85c5d0f` (F-18, F-29, F-45), `176efbd` (F-18 changed), `a67e871` (Linux delivery as AppImage, 2026-12-19; 168 automatic tests green, AppImage built and start-tested in the manual GitHub run 50409888759), `257245b` (tests independent of the platform after that run failed in the tests on macOS and Windows; cancel message names the folder readably) | pending: test on Linux, then Windows and macOS |
+| M6 | Claude Opus 5.5 | 🔧 implemented | 1.2.0 | `0be27e4` (F-60 to F-63, 2026-12-19) | pending: test on Linux, then Windows and macOS |
 
 A milestone starts only when the client has approved the previous one. Deviations of the
 implementation from this specification are recorded here per milestone.
@@ -310,6 +311,27 @@ test is repeated in the acceptance test of M5.
 | F-18 | "Cancel" deletes only the step images (`001.png` …) and then the empty folder. A foreign file in the folder makes the deletion fail with a message; nothing else is lost. A stop by shortcut while the question is open keeps the folder. | stays |
 | F-18 | On Windows and macOS a click on a button might take the keyboard focus from the recorded application. | test on Windows and macOS |
 | F-45 | The left click starts the selection after the same 0.4 s delay as the menu entries. | stays |
+
+### M6: state and deviations
+
+Checked: 192 automatic tests green (run by Opus 5.5 and again by Fable 5.2); `show_editor`,
+`open_latest`, the wheel handling and `fit_strip` reviewed by Fable 5.2. Not checked, because the
+development environment has no screen: the real reservation of `Ctrl+Alt+E`, zooming at the
+pointer, touchpads, panning with the middle button, `Ctrl`+`+` on German and US keyboards, the
+strip while the window is resized, and everything on Windows and macOS. The client's acceptance
+test covers Linux.
+
+| Requirement | Deviation | Resolved in |
+|---|---|---|
+| F-60 | "Already open" means visible. A closed or hidden editor opens the latest capture; closing saved silently before (F-36), so annotations then appear as part of the image. | stays |
+| F-60 | An ignored command only writes a log line, no tray message. It is also ignored in the about 200 ms in which the editor is hidden before a capture starts. | stays |
+| F-60 | Windows: `Ctrl+Alt+E` equals `AltGr+E`, the euro sign on a German keyboard; typing € in other programs would probably open the editor. | open: check on Windows, change the default there if needed |
+| F-61 | "Fitted" never enlarges, as before: for an image smaller than the window fitted and 100 % are the same, `Ctrl`+`1` shows no change and no zoom appears in the title. | stays |
+| F-61 | One step (key or wheel notch) is a factor of 1.25. Zoom changes are not logged. | stays |
+| F-61 | The handles of a selected annotation are sized in image pixels and grow with the zoom. Pinch zoom is not built. | stays, unless it bothers |
+| F-62 | The remembered size (`editor.strip`, the thumbnail width) is the wish: a smaller window only reduces the size shown, and it returns when there is room. If no size fits, the smallest stays. Enlarging beyond half the window height is refused silently. | stays |
+| F-62 | The minimum window height depends on the strip, so on small screens the fallback only applies down to that height. | stays |
+| F-63 | `Home`/`End` move the text cursor while a caption is edited. `Esc` in the strip leaves the tool unchanged; in the image it selects "Select" as before. | stays |
 
 ## 8. Open points and risks
 
