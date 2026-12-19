@@ -1231,7 +1231,8 @@ def test_every_toolbar_button_has_an_icon_and_a_tooltip_with_its_key(ed):
         assert any(image.pixelColor(x, y).alpha() for x in range(24) for y in range(24)), act.text()  # drawn
     assert len(pixels) == len(buttons)  # no two alike
     assert ed.tool_actions["frame"].toolTip() == "Frame (R)" and ed.save_action.toolTip().startswith("Save (")
-    assert ed.prev_action.toolTip() == "Previous image (PgUp)" and ed.top_action.toolTip() == "Always on top"
+    page_up = QtGui.QKeySequence(Qt.Key.Key_PageUp).toString(native)  # "PgUp", on macOS a symbol
+    assert ed.prev_action.toolTip() == f"Previous image ({page_up})" and ed.top_action.toolTip() == "Always on top"
     icon = ed.save_action.icon()  # disabled until a change: its own, paler pixmap
     normal = icon.pixmap(24, 24, QtGui.QIcon.Mode.Normal).toImage()
     disabled = icon.pixmap(24, 24, QtGui.QIcon.Mode.Disabled).toImage()
