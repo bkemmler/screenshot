@@ -1,7 +1,7 @@
 # screenshot
 
 Snagit-like capture tool for Linux (X11), macOS and Windows.
-**Version 1.2.1:** tray icon, reserved global hotkeys, region, window and fullscreen
+**Version 1.3.0:** tray icon, reserved global hotkeys, region, window and fullscreen
 capture, step recording (Steps), automatic saving, the editor (open it any time, zoom,
 resizable strip, keyboard navigation), a settings dialog, optional autostart and a log
 file, built for all three platforms by GitHub Actions.
@@ -193,6 +193,12 @@ editor window: a new capture replaces its content and brings it to the front. It
 size and position until the program ends. Opened on an empty capture folder it shows no
 image; Copy, Save and Save as then only say "No image is open" in the status bar.
 
+**Toolbar:** every button shows an icon only (drawn by the program in the theme's text
+colour, the same on all platforms); its tooltip gives the name and the key, e.g. "Frame (R)".
+From left to right: the seven tools, colour and size, Undo, Redo, Delete, Copy, Save, Save as,
+Previous image, the page (e.g. `3 / 6`) and Next image (these three only for a Steps
+recording), Always on top and the key help (`?`).
+
 **Tools** (toolbar, or the key in brackets):
 
 | Tool | Use |
@@ -226,11 +232,11 @@ The help window lists the same lines as this table (it is built from one list in
 | `Home` / `End` | In the image: first / last image of a Steps recording |
 | `Left` / `Right` | In the image: open the previous / next capture of the strip (see **Strip** below) |
 | `Down`, `F6` | In the image: focus to the strip |
-| `Esc` | In the image: Select tool |
 | `Left` / `Right`, `Home` / `End` | In the strip: move the mark |
 | `Enter` | In the strip: open the marked capture (a Steps recording at its first image); the focus stays in the strip |
-| `Up`, `Esc`, `F6` | In the strip: focus to the image |
+| `Up`, `F6` | In the strip: focus to the image |
 | `Ctrl++` / `Ctrl+-` | In the strip: change the thumbnail size |
+| `Esc` | Close the key help, end editing a text, back to Select, otherwise close the editor: each press does only the first of these that applies, in the image and in the strip. Closing works like the window's close button (annotations are saved silently); the program keeps running in the tray. |
 | `F1` | Show or close this key help |
 | `Ctrl` + wheel | Zoom in or out at the mouse pointer (over the strip: change the strip size) |
 | Wheel, `Shift` + wheel | Scroll a zoomed image up/down, left/right; the scroll bars and dragging with the middle mouse button move it too. The arrow keys do not scroll. |
@@ -272,7 +278,7 @@ Steps images are never put on the clipboard.
 a Steps recording counts as one entry). Click one to open it. With the strip focused
 (click it, `Down`, `Tab` or `F6` to it), the arrow keys, `Home` and `End` move the mark and
 `Enter` opens the marked entry (a Steps recording at its first image); the focus stays in
-the strip. `Up`, `Esc` or `F6` returns to the image.
+the strip. `Up` or `F6` returns to the image.
 
 With the focus in the image, `Left` / `Right` open the entry left / right of the one shown,
 at once, and the mark follows; at either end nothing happens. Leaving the image saves its
@@ -442,8 +448,8 @@ start test of the AppImage itself.
   otherwise the build fails.
 
   ```bash
-  git tag v1.2.1
-  git push origin v1.2.1
+  git tag v1.3.0
+  git push origin v1.3.0
   ```
 
   The two zips and the AppImage appear under Releases.
@@ -510,7 +516,8 @@ folder), the tray icon click, and the editor (all tools driven with
 simulated mouse and keys, undo/redo, blur, crop, saving rules, Steps paging, strip with
 click and `Enter`, settings memory, Open editor with and without captures and while
 capturing, zoom keys and wheel, middle-button panning, drawing while zoomed, strip sizes
-and their fallback, `F6` / `Esc` / `Home` / `End`), the settings dialog (validation, changing shortcuts with fallback when one is taken,
+and their fallback, `F6` / `Esc` / `Home` / `End`, the focus frame colour as actually
+painted, the toolbar icons and tooltips), the settings dialog (validation, changing shortcuts with fallback when one is taken,
 keeping unknown settings keys, broken files), releasing hotkeys on all three platforms, and
 the autostart entries of all three platforms (written into a temporary folder or a fake
 registry). Real captures, the tray icon, real hotkeys, the real window lists, real click

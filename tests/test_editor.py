@@ -1,4 +1,4 @@
-"""Editor on the offscreen platform (F-17, F-20 to F-28, F-32 to F-36, F-60 to F-66)."""
+"""Editor on the offscreen platform (F-17, F-20 to F-28, F-32 to F-36, F-60 to F-68)."""
 import html
 import json
 import math
@@ -746,19 +746,43 @@ def test_ctrl_wheel_and_keys_on_the_strip(ed, tmp_path):
 
 # --- keyboard (F-63) ---------------------------------------------------------------------------
 
-def test_f6_and_escape_move_the_focus(ed, tmp_path, monkeypatch):
+def test_f6_moves_the_focus(ed, tmp_path, monkeypatch):
     strip_with_three(ed, tmp_path, monkeypatch)
     ed.view.setFocus()
     QtTest.QTest.keyClick(ed.view, Qt.Key.Key_F6)
     assert ed.strip.hasFocus()
     QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_F6)
     assert ed.view.hasFocus()
+
+
+def test_escape_in_stages_and_finally_closes_like_the_close_button(ed, tmp_path, monkeypatch):
+    _older, _folder, newest, _opened = strip_with_three(ed, tmp_path, monkeypatch)
+    closes = []
+    real = ed.closeEvent
+    monkeypatch.setattr(ed, "closeEvent", lambda e: (closes.append(1), real(e)))
+    ed.view.setFocus()
+    ed.set_tool("text")
+    QtTest.QTest.mouseClick(ed.view.viewport(), Qt.MouseButton.LeftButton, pos=ed.view.mapFromScene(P(20, 20)))
+    QtTest.QTest.keyClicks(ed.view, "ab")
+    ed.show_help()
+    ed.activateWindow()  # the help may not have got the focus; Esc then reaches the editor
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Escape)  # 1. the key help
+    assert not ed.help.isVisible() and ed.tool == "text" and ed.scene.focusItem() is not None
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Escape)  # 2. the caption
+    [text] = annotations(ed)
+    assert text.toPlainText() == "ab" and text.before is None and ed.stack.count() == 1 and ed.tool == "text"
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Escape)  # 3. the tool
+    assert ed.tool == "select" and ed.isVisible() and closes == []
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Escape)  # 4. the window, saving as the close button does
+    assert not ed.isVisible() and closes == [1] and edited_path(newest).exists()
+    ed.present()
+    active(ed)
     ed.set_tool("frame")
     ed.strip.setFocus()
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Escape)  # the same stages in the strip
+    assert ed.tool == "select" and ed.strip.hasFocus() and ed.isVisible()
     QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Escape)
-    assert ed.view.hasFocus() and ed.tool == "frame"  # back to the image, the tool stays
-    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Escape)
-    assert ed.tool == "select"  # in the image as before
+    assert not ed.isVisible() and closes == [1, 1]
 
 
 def test_home_and_end_page_in_the_image_and_move_the_mark_in_the_strip(ed, tmp_path, monkeypatch):
@@ -924,9 +948,25 @@ def test_showing_the_editor_puts_the_focus_into_the_image(ed, tmp_path, monkeypa
     assert ed.view.hasFocus()
 
 
-def frame_colour(ed):
-    QtWidgets.QApplication.processEvents()
-    return ed.view.grab().toImage().pixelColor(0, ed.view.height() // 2).name()
+def frame_colour(ed, widget=None):
+    """The frame as painted into the window: on offscreen, grabWindow copies the backing store
+    without repainting, unlike widget.grab(), which repaints and so hid a missing update (F-66)."""
+    widget = widget or ed.view
+    for _ in range(3):
+        QtWidgets.QApplication.processEvents()
+    at = widget.mapTo(ed, QtCore.QPoint(0, widget.height() // 2))
+    return ed.screen().grabWindow(ed.winId()).toImage().pixelColor(at).name()
+
+
+def test_the_frame_colour_follows_left_and_right_with_the_focus_in_the_image(ed, tmp_path, monkeypatch):
+    strip_with_three(ed, tmp_path, monkeypatch)
+    ed.view.setFocus()
+    assert frame_colour(ed) == "#0078d4"
+    seen = []
+    for key in (Qt.Key.Key_Right, Qt.Key.Key_Left, Qt.Key.Key_Right):  # capture -> first Steps image -> ...
+        QtTest.QTest.keyClick(ed.view, key)
+        seen.append(frame_colour(ed))
+    assert seen == ["#5fd35f", "#0078d4", "#5fd35f"] and ed.view.hasFocus()
 
 
 def test_the_frame_is_green_for_steps_images_and_blue_otherwise(ed, tmp_path):
@@ -952,7 +992,7 @@ def test_the_frame_is_green_for_steps_images_and_blue_otherwise(ed, tmp_path):
     ed.open_steps(folder)
     ed.strip.setFocus()  # without the focus: no frame; the strip's stays blue
     assert frame_colour(ed) != "#5fd35f"
-    assert ed.strip.grab().toImage().pixelColor(0, ed.strip.height() // 2).name() == "#0078d4"
+    assert frame_colour(ed, ed.strip) == "#0078d4"
 
 
 # --- key help (F-65) ---------------------------------------------------------------------------
@@ -1002,3 +1042,30 @@ def test_help_lists_every_toolbar_shortcut_and_readme_every_help_line(ed):
     readme = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
     for _keys, line in editor_module.HELP_KEYS:
         assert line in readme
+
+
+# --- toolbar icons (F-68) ----------------------------------------------------------------------
+
+def test_every_toolbar_button_has_an_icon_and_a_tooltip_with_its_key(ed):
+    bar = ed.findChild(QtWidgets.QToolBar)
+    assert bar.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly and bar.iconSize() == QtCore.QSize(24, 24)
+    native = QtGui.QKeySequence.SequenceFormat.NativeText
+    buttons = [a for a in bar.actions() if not a.isSeparator() and not isinstance(a, QtWidgets.QWidgetAction)]
+    assert [a.text() for a in buttons] == ["Select", "Frame", "Arrow", "Text", "Number", "Blur", "Crop", "Undo", "Redo",
+                                          "Delete", "Copy", "Save", "Save as", "< Prev", "Next >", "Always on top", "?"]
+    pixels = set()
+    for act in buttons:
+        assert not act.icon().isNull(), act.text()
+        assert act.shortcut().toString(native) in act.toolTip(), act.text()
+        image = act.icon().pixmap(24, 24).toImage()
+        pixels.add(bytes(image.constBits()))
+        assert any(image.pixelColor(x, y).alpha() for x in range(24) for y in range(24)), act.text()  # drawn
+    assert len(pixels) == len(buttons)  # no two alike
+    assert ed.tool_actions["frame"].toolTip() == "Frame (R)" and ed.save_action.toolTip().startswith("Save (")
+    assert ed.prev_action.toolTip() == "Previous image (PgUp)" and ed.top_action.toolTip() == "Always on top"
+    icon = ed.save_action.icon()  # disabled until a change: its own, paler pixmap
+    normal = icon.pixmap(24, 24, QtGui.QIcon.Mode.Normal).toImage()
+    disabled = icon.pixmap(24, 24, QtGui.QIcon.Mode.Disabled).toImage()
+    assert normal != disabled
+    text = ed.palette().color(QtGui.QPalette.ColorRole.ButtonText)
+    assert any(normal.pixelColor(x, y).rgb() == text.rgb() for x in range(24) for y in range(24))  # theme colour

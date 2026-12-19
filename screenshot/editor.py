@@ -1,4 +1,4 @@
-"""Editor window (F-05, F-17, F-20 to F-28, F-32 to F-36, F-60 to F-66).
+"""Editor window (F-05, F-17, F-20 to F-28, F-32 to F-36, F-60 to F-68).
 
 Scene coordinates are image pixels. The background is the capture; annotations are items on
 top of it. Nothing but the rendered image is ever written (no project format, F-34).
@@ -47,13 +47,76 @@ HELP_KEYS = [
     (("Home", "End"), "In the image: first / last image of a Steps recording"),
     (("Left", "Right"), "In the image: open the previous / next capture of the strip"),
     (("Down", "F6"), "In the image: focus to the strip"),
-    (("Esc",), "In the image: Select tool"),
     (("Left", "Right", "Home", "End"), "In the strip: move the mark"),
     (("Return",), "In the strip: open the marked capture"),
-    (("Up", "Esc", "F6"), "In the strip: focus to the image"),
+    (("Up", "F6"), "In the strip: focus to the image"),
     (("Ctrl++", "Ctrl+-"), "In the strip: change the thumbnail size"),
+    (("Esc",), "Close the key help, end editing a text, back to Select, otherwise close the editor"),
     (("F1",), "Show or close this key help"),
 ]
+# F-68: toolbar icons on a 24 px grid, keyed by the action text. "line" is a polyline of x, y
+# pairs, "fill" a filled polygon, "rect" an outline x, y, w, h, "box" a filled one, "circle"
+# and "dot" an outline and a filled circle x, y, r, "arc" x, y, w, h, start, span in degrees.
+# A string draws that icon mirrored.
+ICONS = {
+    "Select": [("fill", 7, 3, 7, 19, 11, 15.5, 14, 21.5, 16.5, 20.3, 13.6, 14.5, 18.5, 14.5)],
+    "Frame": [("rect", 4, 6, 16, 12)],
+    "Arrow": [("line", 5, 19, 13.5, 10.5), ("fill", 19, 5, 10.5, 7.8, 16.2, 13.5)],
+    "Text": [("line", 6, 5, 18, 5), ("line", 12, 5, 12, 19), ("line", 9, 19, 15, 19)],
+    "Number": [("circle", 12, 12, 9), ("line", 10, 9, 13, 7, 13, 17), ("line", 10, 17, 16, 17)],
+    "Blur": [("rect", 4, 4, 16, 16), *(("box", 4 + 4 * c, 4 + 4 * r, 4, 4) for r in range(4) for c in range(4) if (r + c) % 2)],
+    "Crop": [("line", 7, 2, 7, 17, 22, 17), ("line", 2, 7, 17, 7, 17, 22)],
+    "Undo": [("line", 8, 9, 13, 9), ("arc", 8, 9, 10, 10, 90, -180), ("line", 13, 19, 8, 19), ("fill", 3, 9, 9, 4, 9, 14)],
+    "Redo": "Undo",
+    "Delete": [("line", 4, 6, 20, 6), ("line", 9, 6, 9, 3, 15, 3, 15, 6), ("line", 6, 6, 7, 21, 17, 21, 18, 6),
+               ("line", 10, 10, 10, 17), ("line", 14, 10, 14, 17)],
+    "Copy": [("rect", 9, 8, 11, 13), ("line", 15, 8, 15, 3, 4, 3, 4, 16, 9, 16)],
+    "Save": [("line", 4, 4, 17, 4, 20, 7, 20, 20, 4, 20, 4, 4), ("rect", 8, 4, 7, 5), ("rect", 7, 13, 10, 7)],
+    "Save as": [("line", 3, 3, 13, 3, 16, 6, 16, 16, 3, 16, 3, 3), ("rect", 6, 3, 6, 4), ("rect", 6, 10, 7, 6),
+                ("line", 19, 16, 19, 22), ("line", 16, 19, 22, 19)],
+    "< Prev": [("line", 15, 5, 8, 12, 15, 19)],
+    "Next >": "< Prev",
+    "Always on top": [("line", 9, 3, 15, 3), ("line", 10, 3, 10, 10, 7, 14, 17, 14, 14, 10, 14, 3), ("line", 12, 14, 12, 21)],
+    "?": [("arc", 7, 3, 10, 10, 180, -270), ("line", 12, 13, 12, 16), ("dot", 12, 20, 1.5)],
+}
+
+
+def toolbar_icon(name, palette):
+    """F-68: the icon `name` of ICONS in the palette's button text colour, normal and disabled,
+    for 1x and 2x screens."""
+    mirrored = isinstance(ICONS[name], str)
+    commands = ICONS[ICONS[name]] if mirrored else ICONS[name]
+    icon = QtGui.QIcon()
+    for mode, group in ((QtGui.QIcon.Mode.Normal, QtGui.QPalette.ColorGroup.Active),
+                        (QtGui.QIcon.Mode.Disabled, QtGui.QPalette.ColorGroup.Disabled)):
+        colour = palette.color(group, QtGui.QPalette.ColorRole.ButtonText)
+        pen = QtGui.QPen(colour, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+        for ratio in (1, 2):
+            pixmap = QtGui.QPixmap(24 * ratio, 24 * ratio)
+            pixmap.setDevicePixelRatio(ratio)
+            pixmap.fill(Qt.GlobalColor.transparent)
+            p = QtGui.QPainter(pixmap)
+            p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+            if mirrored:
+                p.translate(24, 0)
+                p.scale(-1, 1)
+            for kind, *v in commands:
+                p.setPen(Qt.PenStyle.NoPen if kind == "box" else pen)
+                p.setBrush(colour if kind in ("fill", "box", "dot") else Qt.BrushStyle.NoBrush)
+                points = [QtCore.QPointF(x, y) for x, y in zip(v[::2], v[1::2])]
+                if kind == "line":
+                    p.drawPolyline(points)
+                elif kind == "fill":
+                    p.drawPolygon(points)
+                elif kind in ("rect", "box"):
+                    p.drawRect(QtCore.QRectF(*v))
+                elif kind in ("circle", "dot"):
+                    p.drawEllipse(QtCore.QPointF(v[0], v[1]), v[2], v[2])
+                else:  # arc
+                    p.drawArc(QtCore.QRectF(*v[:4]), v[4] * 16, v[5] * 16)
+            p.end()
+            icon.addPixmap(pixmap, mode)
+    return icon
 
 
 def edited_path(path):
@@ -538,6 +601,8 @@ class Editor(QtWidgets.QMainWindow):
         undo.setShortcuts(QtGui.QKeySequence.StandardKey.Undo)
         redo = self.stack.createRedoAction(self, "Redo")
         redo.setShortcuts(QtGui.QKeySequence.StandardKey.Redo)
+        for act, label in ((undo, "Undo"), (redo, "Redo")):  # F-68: the text changes with the stack, the tooltip stays
+            act.setToolTip(f"{label} ({act.shortcut().toString(QtGui.QKeySequence.SequenceFormat.NativeText)})")
         bar.addActions([undo, redo])
         self.add_action(bar, "Delete", self.delete, [QtGui.QKeySequence.StandardKey.Delete, Qt.Key.Key_Backspace])
         bar.addSeparator()
@@ -547,17 +612,22 @@ class Editor(QtWidgets.QMainWindow):
         self.stack.cleanChanged.connect(self.save_action.setDisabled)
         self.add_action(bar, "Save as", self.save_as, QtGui.QKeySequence("Ctrl+Shift+S"))
         bar.addSeparator()
-        self.prev_action = self.add_action(bar, "< Prev", lambda: self.go(-1), Qt.Key.Key_PageUp)
+        self.prev_action = self.add_action(bar, "< Prev", lambda: self.go(-1), Qt.Key.Key_PageUp, "Previous image")
         self.page_label = QtWidgets.QLabel()
         self.page_label_action = bar.addWidget(self.page_label)
-        self.next_action = self.add_action(bar, "Next >", lambda: self.go(1), Qt.Key.Key_PageDown)
+        self.next_action = self.add_action(bar, "Next >", lambda: self.go(1), Qt.Key.Key_PageDown, "Next image")
         bar.addSeparator()
         self.top_action = self.add_action(bar, "Always on top", self.set_on_top)
         self.top_action.setCheckable(True)
         self.top_action.setChecked(self.styles["always_on_top"])
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, self.styles["always_on_top"])
-        self.add_action(bar, "?", self.show_help, Qt.Key.Key_F1).setToolTip(
-            f"Keys ({QtGui.QKeySequence(Qt.Key.Key_F1).toString(QtGui.QKeySequence.SequenceFormat.NativeText)})")
+        self.add_action(bar, "?", self.show_help, Qt.Key.Key_F1, "Key help")
+        # F-68: icons only; the texts stay as accessible names
+        bar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        bar.setIconSize(QtCore.QSize(24, 24))
+        for act in bar.actions():
+            if act.text() in ICONS:
+                act.setIcon(toolbar_icon(act.text(), self.palette()))
         # window-wide keys without a button; one action per key, two for the same key would be ambiguous
         zoom_in = {QtGui.QKeySequence(k).toString(): QtGui.QKeySequence(k) for k in [
             *QtGui.QKeySequence.keyBindings(QtGui.QKeySequence.StandardKey.ZoomIn), "Ctrl++", "Ctrl+="]}
@@ -612,13 +682,14 @@ class Editor(QtWidgets.QMainWindow):
         self.resize(screen.width() * 7 // 10, screen.height() * 7 // 10)  # only once: kept until the program ends (F-28)
         self.fit_strip()
 
-    def add_action(self, bar, label, slot, keys=None):
+    def add_action(self, bar, label, slot, keys=None, tip=None):
+        """A toolbar button; its tooltip is `tip` (default: `label`) with the first key."""
         act = bar.addAction(label)
         act.triggered.connect(lambda: slot(act.isChecked()) if act.isCheckable() else slot())
         if keys is not None:
             keys = keys if isinstance(keys, list) else [keys]
             act.setShortcuts([k if isinstance(k, QtGui.QKeySequence) else QtGui.QKeySequence(k) for k in keys])
-            act.setToolTip(f"{label} ({act.shortcut().toString(QtGui.QKeySequence.SequenceFormat.NativeText)})")
+            act.setToolTip(f"{tip or label} ({act.shortcut().toString(QtGui.QKeySequence.SequenceFormat.NativeText)})")
         return act
 
     # --- entries and pages ------------------------------------------------------------------
@@ -738,6 +809,8 @@ class Editor(QtWidgets.QMainWindow):
         self.view.setProperty("steps", "" if not recording else "end" if self.page in (0, len(self.pages) - 1) else "mid")
         self.view.style().unpolish(self.view)  # Qt applies a changed property only after a new polish
         self.view.style().polish(self.view)
+        # polish does not repaint, and a new image repaints only the viewport inside the frame
+        self.view.update()
 
     def load(self, path, pixmap=None):
         """Show the capture `path` (its edited version if there is one) or `pixmap`."""
@@ -821,14 +894,16 @@ class Editor(QtWidgets.QMainWindow):
     # --- keyboard (F-63) --------------------------------------------------------------------
 
     def escape(self):
-        """Esc closes the key help (F-65); in the strip it goes back to the image; in the image it
-        selects the Select tool."""
+        """F-67, the first that applies, in the image and in the strip: close the key help (F-65),
+        end editing a caption, back to the Select tool, close the window as its close button does."""
         if self.help.isVisible():  # the help window may not have got the focus
             self.help.close()
-        elif self.strip.hasFocus():
-            self.view.setFocus()
-        else:
+        elif any(isinstance(i, Text) and i.before is not None for i in self.scene.items()):
+            self.commit()
+        elif self.tool != "select":
             self.set_tool("select")
+        else:
+            self.close()  # closeEvent saves silently (F-36); the program stays in the tray
 
     def toggle_focus(self):
         (self.view if self.strip.hasFocus() else self.strip).setFocus()
