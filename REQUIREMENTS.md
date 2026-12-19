@@ -114,10 +114,10 @@ Agreed with the client on 2026-12-19. On macOS `Cmd` stands in for `Ctrl` in the
 
 | No. | Requirement | Status | Note |
 |---|---|---|---|
-| F-60 | **Open editor:** a tray menu entry "Open editor" and a global shortcut (default `Ctrl+Alt+E`, changeable in the settings dialog like the others, F-41/F-42) open the editor with the latest capture of the capture folder (a Steps recording at its first image); with an empty folder the window opens without an image. If the editor is already open, it only comes to the front and keeps its image and annotations. The focus is in the image. During a selection or a Steps recording the command is ignored and logged. The left click on the tray icon still starts region (F-45). | 🔧 implemented | M6, `0be27e4` |
-| F-61 | **Zoom in the image:** `Ctrl`+wheel zooms at the pointer; `Ctrl`+`+` / `Ctrl`+`-` zoom in steps; `Ctrl`+`0` fits the image into the window; `Ctrl`+`1` shows 100 %. Range: from fitted to 800 %. No toolbar buttons. The zoom is shown in the window title behind the file name (e.g. "– 200 %"), nothing when fitted. Moving the zoomed image: wheel vertical, `Shift`+wheel horizontal, scroll bars, dragging with the middle mouse button; the left button stays with the tools. Every change of image fits again (F-28); paging within a Steps recording keeps zoom and position. | 🔧 implemented | M6, `0be27e4` |
-| F-62 | **Larger strip:** the strip (F-26) has four sizes, thumbnails 120×72, 180×108, 240×144 and 300×180, one row, the strip as high as needed. The window keeps its size (F-28); a size is only available while the strip takes at most half the window height, and when the window shrinks the strip falls back to the largest size that fits. `Ctrl`+wheel over the strip changes the size; with the focus in the strip `Ctrl`+`+` / `Ctrl`+`-` do the same (with the focus in the image they zoom the image, F-61). The size is remembered in the settings file. | 🔧 implemented | M6, `0be27e4` |
-| F-63 | **Keyboard:** `F6` moves the focus between image and strip; `Esc` in the strip returns to the image; after Enter the focus stays in the strip (F-29). Steps: `PageUp`/`PageDown` as before, new `Home` for the first and `End` for the last image, with the focus in the image. The tools stay mouse-operated; the arrow keys in the image get no new meaning. | 🔧 implemented | M6, `0be27e4` |
+| F-60 | **Open editor:** a tray menu entry "Open editor" and a global shortcut (default `Ctrl+Alt+E`, changeable in the settings dialog like the others, F-41/F-42) open the editor with the latest capture of the capture folder (a Steps recording at its first image); with an empty folder the window opens without an image. If the editor is already open, it only comes to the front and keeps its image and annotations. The focus is in the image. During a selection or a Steps recording the command is ignored and logged. The left click on the tray icon still starts region (F-45). | ✅ approved | M6, `0be27e4`; approved for Linux on 2026-12-19 |
+| F-61 | **Zoom in the image:** `Ctrl`+wheel zooms at the pointer; `Ctrl`+`+` / `Ctrl`+`-` zoom in steps; `Ctrl`+`0` fits the image into the window; `Ctrl`+`1` shows 100 %. Range: from fitted to 800 %. No toolbar buttons. The zoom is shown in the window title behind the file name (e.g. "– 200 %"), nothing when fitted. Moving the zoomed image: wheel vertical, `Shift`+wheel horizontal, scroll bars, dragging with the middle mouse button; the left button stays with the tools. Every change of image fits again (F-28); paging within a Steps recording keeps zoom and position. | ✅ approved | M6, `0be27e4`; approved for Linux on 2026-12-19 |
+| F-62 | **Larger strip:** the strip (F-26) has four sizes, thumbnails 120×72, 180×108, 240×144 and 300×180, one row, the strip as high as needed. The window keeps its size (F-28); a size is only available while the strip takes at most half the window height, and when the window shrinks the strip falls back to the largest size that fits. `Ctrl`+wheel over the strip changes the size; with the focus in the strip `Ctrl`+`+` / `Ctrl`+`-` do the same (with the focus in the image they zoom the image, F-61). The size is remembered in the settings file. | ✅ approved | M6, `0be27e4`; approved for Linux on 2026-12-19 |
+| F-63 | **Keyboard:** `F6` moves the focus between image and strip; `Esc` in the strip returns to the image; after Enter the focus stays in the strip (F-29). Steps: `PageUp`/`PageDown` as before, new `Home` for the first and `End` for the last image, with the focus in the image. The tools stay mouse-operated; the arrow keys in the image get no new meaning. | ✅ approved | M6, `0be27e4`; approved for Linux on 2026-12-19 |
 
 ## 4. Not part of version 1
 
@@ -180,7 +180,7 @@ document and hands over the acceptance test. Implementation commits carry
 | M3 | Claude Opus 5.5 | 🔧 implemented | 0.3.0 | `e8607fd` | Linux: 2026-12-18; pending: Windows and macOS |
 | M4 | Claude Opus 5.5 | 🔧 implemented | 0.4.0 | `8d56d5e` | Linux: 2026-12-18; pending: Windows and macOS |
 | M5 | Claude Opus 5.5 | 🔧 implemented | 1.0.0 | `7e8c478`, `85c5d0f` (F-18, F-29, F-45), `176efbd` (F-18 changed), `a67e871` (Linux delivery as AppImage, 2026-12-19; 168 automatic tests green, AppImage built and start-tested in the manual GitHub run 50409888759), `257245b` (tests independent of the platform after that run failed in the tests on macOS and Windows; cancel message names the folder readably) | pending: test on Linux, then Windows and macOS |
-| M6 | Claude Opus 5.5 | 🔧 implemented | 1.2.0 | `0be27e4` (F-60 to F-63, 2026-12-19) | pending: test on Linux, then Windows and macOS |
+| M6 | Claude Opus 5.5 | 🔧 implemented | 1.2.0 | `0be27e4` (F-60 to F-63, 2026-12-19) | Linux: 2026-12-19; pending: Windows and macOS |
 
 A milestone starts only when the client has approved the previous one. Deviations of the
 implementation from this specification are recorded here per milestone.
@@ -320,6 +320,12 @@ development environment has no screen: the real reservation of `Ctrl+Alt+E`, zoo
 pointer, touchpads, panning with the middle button, `Ctrl`+`+` on German and US keyboards, the
 strip while the window is resized, and everything on Windows and macOS. The client's acceptance
 test covers Linux.
+
+Acceptance on 2026-12-19 (Linux, one screen, from source): the client reports that everything
+fits. The log of the run shows all five shortcuts reserved, the open command, the four strip
+sizes and twelve changes of image including a Steps recording. It shows no test of the command
+during a selection or recording, of changing the shortcut in the dialog, or of the strip size
+after a restart; zoom and keyboard are not logged.
 
 | Requirement | Deviation | Resolved in |
 |---|---|---|
