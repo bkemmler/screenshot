@@ -1,7 +1,7 @@
 # screenshot
 
 Snagit-like capture tool for Linux (X11), macOS and Windows.
-**Version 1.2.0:** tray icon, reserved global hotkeys, region, window and fullscreen
+**Version 1.2.1:** tray icon, reserved global hotkeys, region, window and fullscreen
 capture, step recording (Steps), automatic saving, the editor (open it any time, zoom,
 resizable strip, keyboard navigation), a settings dialog, optional autostart and a log
 file, built for all three platforms by GitHub Actions.
@@ -237,7 +237,11 @@ The help window lists the same lines as this table (it is built from one list in
 
 While a text is being edited, the arrow keys (also with `Ctrl`), `Home` and `End` only move
 its text cursor. A mouse click into the image or the strip moves the focus there as well;
-the area with the focus has a blue frame.
+the area with the focus has a blue frame. An image of a Steps recording has a green frame
+instead: light green for the first and the last image (also for a recording with one image),
+dark green for those in between. Whenever the editor comes to the front (after a capture,
+after a Steps stop, with Open editor, also when it was already open), the focus is in the
+image.
 
 On macOS the platform keys apply (`Cmd` instead of `Ctrl`, `Cmd+Shift+Z` for redo); the
 help window shows them that way. The global shortcuts appear there as entered in the
@@ -438,8 +442,8 @@ start test of the AppImage itself.
   otherwise the build fails.
 
   ```bash
-  git tag v1.2.0
-  git push origin v1.2.0
+  git tag v1.2.1
+  git push origin v1.2.1
   ```
 
   The two zips and the AppImage appear under Releases.

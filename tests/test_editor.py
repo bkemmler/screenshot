@@ -1,4 +1,4 @@
-"""Editor on the offscreen platform (F-17, F-20 to F-28, F-32 to F-36, F-60 to F-65)."""
+"""Editor on the offscreen platform (F-17, F-20 to F-28, F-32 to F-36, F-60 to F-66)."""
 import html
 import json
 import math
@@ -913,6 +913,46 @@ def test_the_focus_frame_keeps_the_layout(ed, tmp_path, monkeypatch):
     QtWidgets.QApplication.processEvents()
     assert (ed.view.geometry(), ed.view.viewport().geometry(), ed.strip.geometry()) == geometry
     assert "#0078d4" in ed.centralWidget().styleSheet()
+
+
+# --- focus on showing, green frame for Steps (F-66) -------------------------------------------
+
+def test_showing_the_editor_puts_the_focus_into_the_image(ed, tmp_path, monkeypatch):
+    strip_with_three(ed, tmp_path, monkeypatch)
+    ed.strip.setFocus()
+    ed.present()  # e.g. Open editor on the open window, or a new capture
+    assert ed.view.hasFocus()
+
+
+def frame_colour(ed):
+    QtWidgets.QApplication.processEvents()
+    return ed.view.grab().toImage().pixelColor(0, ed.view.height() // 2).name()
+
+
+def test_the_frame_is_green_for_steps_images_and_blue_otherwise(ed, tmp_path):
+    out = tmp_path / "out"
+    folder = out / "2026-12-18_10-00-00_steps"
+    for n in (1, 2, 3):
+        make_image(folder / f"{n:03d}.png")
+    single = out / "2026-12-18_10-00-01_steps"
+    make_image(single / "001.png")
+    capture = make_image(out / "2026-12-18_10-00-02_region.png")
+    ed.open_steps(folder)
+    active(ed)
+    assert ed.view.hasFocus()
+    seen = []
+    for i in (0, 1, 2):
+        ed.go_to(i)
+        seen.append((ed.view.property("steps"), frame_colour(ed)))
+    assert seen == [("end", "#5fd35f"), ("mid", "#1e7d32"), ("end", "#5fd35f")]
+    ed.open_steps(single)
+    assert (ed.view.property("steps"), frame_colour(ed)) == ("end", "#5fd35f")
+    ed.open_capture(capture, None)
+    assert (ed.view.property("steps"), frame_colour(ed)) == ("", "#0078d4")
+    ed.open_steps(folder)
+    ed.strip.setFocus()  # without the focus: no frame; the strip's stays blue
+    assert frame_colour(ed) != "#5fd35f"
+    assert ed.strip.grab().toImage().pixelColor(0, ed.strip.height() // 2).name() == "#0078d4"
 
 
 # --- key help (F-65) ---------------------------------------------------------------------------

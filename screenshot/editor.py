@@ -1,4 +1,4 @@
-"""Editor window (F-05, F-17, F-20 to F-28, F-32 to F-36, F-60 to F-65).
+"""Editor window (F-05, F-17, F-20 to F-28, F-32 to F-36, F-60 to F-66).
 
 Scene coordinates are image pixels. The background is the capture; annotations are items on
 top of it. Nothing but the rendered image is ever written (no project format, F-34).
@@ -28,7 +28,10 @@ ARROWS = {Qt.Key.Key_Left: -1, Qt.Key.Key_Right: 1, Qt.Key.Key_Up: 0, Qt.Key.Key
 # F-64: the area with the focus gets a 2 px frame in the blue of the app icon; the other keeps a
 # transparent one of the same width, so the layout does not move when the focus changes
 FOCUS_FRAME = ("QGraphicsView, QListWidget { border: 2px solid transparent; }"
-               " QGraphicsView:focus, QListWidget:focus { border-color: #0078d4; }")
+               " QGraphicsView:focus, QListWidget:focus { border-color: #0078d4; }"
+               # F-66: an image of a Steps recording (property `steps`, set in show_paging) is framed green
+               " QGraphicsView[steps=\"end\"]:focus { border-color: #5fd35f; }"
+               " QGraphicsView[steps=\"mid\"]:focus { border-color: #1e7d32; }")
 SK = QtGui.QKeySequence.StandardKey
 # F-65: keys of the editor besides the tools (TOOLS), for the help window (F1). README.md
 # repeats each text in its key table; tests check that, and that every toolbar shortcut is listed.
@@ -653,7 +656,6 @@ class Editor(QtWidgets.QMainWindow):
             else:
                 self.open_capture(latest[0], None)
         self.present()
-        self.view.setFocus()
 
     def show_empty(self):
         self.stack.clear()
@@ -670,13 +672,17 @@ class Editor(QtWidgets.QMainWindow):
             self.open_entry(Path(item.data(Qt.ItemDataRole.UserRole)))
 
     def open_entry(self, path):
-        """A click in the strip (F-26) or Enter on its marked entry (F-29)."""
+        """A click in the strip (F-26) or Enter on its marked entry (F-29). The focus stays where
+        it was (F-29, F-64), although present() moves it into the image (F-66)."""
         if path == self.entry:
             return
+        focus = self.focusWidget()
         if path.is_dir():
             self.open_steps(path)
         else:
             self.open_capture(path, None)
+        if focus is not None:
+            focus.setFocus()
 
     def show_entry(self, entry, pages, fallback):
         old = (self.entry, self.pages, self.fallback)
@@ -727,6 +733,11 @@ class Editor(QtWidgets.QMainWindow):
         self.prev_action.setEnabled(self.page > 0)
         self.next_action.setEnabled(self.page < len(self.pages) - 1)
         self.page_label.setText(f"{self.page + 1} / {len(self.pages)}")
+        # F-66: the frame colour of the image; a recording is the only entry that is a folder
+        recording = self.entry is not None and self.entry.is_dir()
+        self.view.setProperty("steps", "" if not recording else "end" if self.page in (0, len(self.pages) - 1) else "mid")
+        self.view.style().unpolish(self.view)  # Qt applies a changed property only after a new polish
+        self.view.style().polish(self.view)
 
     def load(self, path, pixmap=None):
         """Show the capture `path` (its edited version if there is one) or `pixmap`."""
@@ -754,12 +765,14 @@ class Editor(QtWidgets.QMainWindow):
         return True
 
     def present(self):
-        """Show the window in front with the focus; size and position stay as they are (F-28)."""
+        """Show the window in front with the focus in the image (F-66); size and position stay as
+        they are (F-28)."""
         if self.isMinimized():
             self.showNormal()
         self.show()
         self.raise_()
         self.activateWindow()
+        self.view.setFocus()
 
     def fit(self):
         """Fit the image into the window; small images stay at 100 %. This "fitted" state is the
