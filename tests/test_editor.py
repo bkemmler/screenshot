@@ -1,7 +1,9 @@
-"""Editor on the offscreen platform (F-17, F-20 to F-28, F-32 to F-36, F-60 to F-69)."""
+"""Editor on the offscreen platform (F-17, F-20 to F-28, F-32 to F-36, F-60 to F-70)."""
 import html
 import json
 import math
+import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -40,6 +42,7 @@ def ed(qapp, tmp_path):
     e.problem.connect(problems.append)
     e.problems = problems
     yield e
+    e.stop_ocr()
     e.hide()
 
 
@@ -1221,7 +1224,8 @@ def test_every_toolbar_button_has_an_icon_and_a_tooltip_with_its_key(ed):
     native = QtGui.QKeySequence.SequenceFormat.NativeText
     buttons = [a for a in bar.actions() if not a.isSeparator() and not isinstance(a, QtWidgets.QWidgetAction)]
     assert [a.text() for a in buttons] == ["Select", "Frame", "Arrow", "Text", "Number", "Blur", "Crop", "Undo", "Redo",
-                                          "Delete", "Copy", "Save", "Save as", "< Prev", "Next >", "Always on top", "?"]
+                                          "Delete", "Copy", "Copy text", "Save", "Save as", "< Prev", "Next >",
+                                          "Always on top", "?"]
     pixels = set()
     for act in buttons:
         assert not act.icon().isNull(), act.text()
@@ -1239,3 +1243,144 @@ def test_every_toolbar_button_has_an_icon_and_a_tooltip_with_its_key(ed):
     assert normal != disabled
     text = ed.palette().color(QtGui.QPalette.ColorRole.ButtonText)
     assert any(normal.pixelColor(x, y).rgb() == text.rgb() for x in range(24) for y in range(24))  # theme colour
+
+
+# --- copy text (F-70) --------------------------------------------------------------------------
+
+needs_tesseract = pytest.mark.skipif(shutil.which("tesseract") is None, reason="Tesseract is not installed")
+LINES = ("Größe der Datei überschreitet das Limit", "Click Save to keep your changes")
+
+
+def text_capture(path, lines=LINES):
+    """Dark text at about 12 pt on white, drawn here so the test does not depend on a file."""
+    img = QtGui.QImage(420, 40 * len(lines) + 20, QtGui.QImage.Format.Format_RGB32)
+    img.fill(QtGui.QColor("white"))
+    p = QtGui.QPainter(img)
+    font = p.font()
+    font.setPixelSize(16)
+    p.setFont(font)
+    p.setPen(QtGui.QColor("black"))
+    for i, line in enumerate(lines):
+        p.drawText(10, 40 * (i + 1), line)
+    p.end()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    assert img.save(str(path))
+    return path
+
+
+@pytest.fixture
+def ed_with(qapp, tmp_path, monkeypatch):
+    """An editor whose Tesseract check found `exe` with `langs`."""
+    made = []
+
+    def make(exe, langs):
+        monkeypatch.setattr(editor_module, "tesseract", lambda: (exe, langs))
+        made.append(Editor(default_settings(), tmp_path / "settings.json", tmp_path / "out"))
+        return made[-1]
+    yield make
+    for e in made:
+        e.stop_ocr()
+        e.hide()
+
+
+def wait_done(e):
+    """Process events until the recognition has ended (PySide has no qWaitFor); at most 40 s."""
+    clock = QtCore.QElapsedTimer()
+    clock.start()
+    while e.ocr is not None and clock.elapsed() < 40000:
+        QtCore.QCoreApplication.processEvents(QtCore.QEventLoop.ProcessEventsFlag.WaitForMoreEvents)
+    assert e.ocr is None
+
+
+def recognise(e):
+    """Start Copy text and wait until it ended; returns the temporary image it used."""
+    e.ocr_action.trigger()
+    assert e.ocr is not None and not e.ocr_action.isEnabled()
+    png = Path(e.ocr[1])
+    assert png.exists() and e.statusBar().currentMessage() == "Recognising text…"
+    wait_done(e)
+    assert not png.exists() and e.ocr_action.isEnabled()
+    return png
+
+
+def test_ocr_text_removes_empty_lines_only_at_the_start_and_the_end():
+    assert editor_module.ocr_text("\n  \nA  b\n\n  c \n \n\f") == "A  b\n\n  c "
+    assert editor_module.ocr_text(" \n\f") == ""
+
+
+def test_without_tesseract_copy_text_is_disabled(qapp, tmp_path, monkeypatch, ed_with, caplog):
+    monkeypatch.setattr(editor_module.shutil, "which", lambda *a, **k: None)
+    assert editor_module.tesseract() == (None, []) and "Tesseract not found" in caplog.text
+    e = ed_with(None, [])
+    e.open_capture(text_capture(tmp_path / "out" / "2026-12-20_10-00-00_region.png"), None)
+    assert not e.ocr_action.isEnabled() and e.ocr_action.toolTip().startswith("Tesseract is not installed")
+    e.copy_text()  # as the key would; nothing starts
+    assert e.ocr is None
+
+
+def test_tesseract_reads_the_capture_without_annotations_cut_to_the_crop(ed, tmp_path):
+    img = QtGui.QImage(200, 120, QtGui.QImage.Format.Format_RGB32)
+    img.fill(QtGui.QColor("white"))
+    QtGui.QPainter(img).fillRect(30, 20, 10, 10, QtGui.QColor("black"))  # the painter ends with the statement
+    img.save(str(tmp_path / "c.png"))
+    ed.open_capture(tmp_path / "c.png", None)
+    add_shape(ed, "frame", 0, 0, 199, 119, colour="#ff0000")
+    ed.crop_to(QtCore.QRectF(20, 10, 100, 50))
+    seen = ed.ocr_image()
+    assert seen.size() == QtCore.QSize(200, 100)  # twice the crop
+    assert seen.pixelColor(30, 30).lightness() < 50 and seen.pixelColor(150, 80).lightness() > 200
+    assert all(seen.pixelColor(x, y).red() == seen.pixelColor(x, y).green()  # no red frame
+               for x in range(0, 200, 3) for y in range(0, 100, 3))
+
+
+def test_a_failing_tesseract_is_reported_with_its_stderr(ed_with, tmp_path, caplog):
+    e = ed_with(sys.executable, ["deu", "eng"])  # Python fails on the PNG it is handed as a script
+    e.open_capture(text_capture(tmp_path / "c.png"), None)
+    recognise(e)
+    assert e.statusBar().currentMessage() == "Text recognition failed, details in the log"
+    assert "exit code 1" in caplog.text and "Error" in caplog.text  # Python's error from stderr
+    e.tesseract = str(tmp_path / "missing" / "tesseract")
+    recognise(e)
+    assert e.statusBar().currentMessage().startswith("Could not start Tesseract")
+
+
+@needs_tesseract
+def test_copy_text_copies_the_text_of_the_image_also_when_the_image_changes(ed, tmp_path, caplog):
+    caplog.set_level("INFO", "screenshot")
+    ed.open_capture(text_capture(tmp_path / "c.png"), None)
+    ed.ocr_action.trigger()
+    ed.open_capture(make_image(tmp_path / "blank.png"), None)  # meanwhile another image
+    wait_done(ed)
+    text = QtGui.QGuiApplication.clipboard().text()
+    assert "Größe der Datei" in text and "Click Save" in text and text == text.strip()
+    assert ed.statusBar().currentMessage() == f"Copied {len(text)} characters"
+    assert f"{len(text)} characters of recognised text copied" in caplog.text
+
+
+@needs_tesseract
+def test_no_text_leaves_the_clipboard_and_a_missing_language_is_named(ed_with, tmp_path):
+    e = ed_with(shutil.which("tesseract"), ["eng"])
+    e.open_capture(make_image(tmp_path / "blank.png"), None)
+    QtGui.QGuiApplication.clipboard().setText("keep")
+    recognise(e)
+    assert QtGui.QGuiApplication.clipboard().text() == "keep"
+    assert e.statusBar().currentMessage() == "No text found in the image (German is not installed for Tesseract)"
+    e.open_capture(text_capture(tmp_path / "c.png", ["Click Save to keep your changes"]), None)
+    recognise(e)
+    assert "Click Save" in QtGui.QGuiApplication.clipboard().text()
+    assert e.statusBar().currentMessage().endswith("characters (German is not installed for Tesseract)")
+
+
+@needs_tesseract
+def test_a_slow_recognition_is_aborted_and_quit_kills_a_running_one(ed, tmp_path, monkeypatch):
+    ed.open_capture(text_capture(tmp_path / "c.png"), None)
+    monkeypatch.setattr(editor_module, "OCR_TIMEOUT", 1)
+    recognise(ed)
+    assert "aborted" in ed.statusBar().currentMessage()
+    monkeypatch.setattr(editor_module, "OCR_TIMEOUT", 30000)
+    ed.ocr_action.trigger()
+    proc, png = ed.ocr
+    ed.close()  # only hides: the recognition goes on
+    assert ed.ocr is not None
+    ed.stop_ocr()  # what Quit does
+    assert ed.ocr is None and proc.state() == QtCore.QProcess.ProcessState.NotRunning and not Path(png).exists()

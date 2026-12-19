@@ -492,6 +492,7 @@ class App(QtCore.QObject):
         self.editor.problem.connect(self.warn)
         self.restore_editor = False  # the editor was hidden for a capture (F-06)
         QtWidgets.QApplication.instance().aboutToQuit.connect(self.editor.leave)  # Quit saves like closing
+        QtWidgets.QApplication.instance().aboutToQuit.connect(self.editor.stop_ocr)  # F-70: no process or temp file left
 
         self.dialog = None    # open SettingsDialog
         menu = QtWidgets.QMenu()

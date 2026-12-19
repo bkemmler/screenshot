@@ -1,9 +1,10 @@
 # screenshot
 
 Snagit-like capture tool for Linux (X11), macOS and Windows.
-**Version 1.3.0:** tray icon, reserved global hotkeys, region, window and fullscreen
+**Version 1.4.0:** tray icon, reserved global hotkeys, region, window and fullscreen
 capture, step recording (Steps), automatic saving, the editor (open it any time, zoom,
-resizable strip with pages, keyboard navigation), a settings dialog, optional autostart and a log
+resizable strip with pages, keyboard navigation, copy the text of an image with Tesseract),
+a settings dialog, optional autostart and a log
 file, built for all three platforms by GitHub Actions.
 
 ## Download and start
@@ -191,11 +192,11 @@ The editor opens after every capture and after a Steps stop, and with tray > **O
 or its hotkey (`Ctrl+Alt+E`, see [Hotkeys](#hotkeys)) at any time. There is only ever one
 editor window: a new capture replaces its content and brings it to the front. It keeps its
 size and position until the program ends. Opened on an empty capture folder it shows no
-image; Copy, Save and Save as then only say "No image is open" in the status bar.
+image; Copy, Copy text, Save and Save as then only say "No image is open" in the status bar.
 
 **Toolbar:** every button shows an icon only (drawn by the program in the theme's text
 colour, the same on all platforms); its tooltip gives the name and the key, e.g. "Frame (R)".
-From left to right: the seven tools, colour and size, Undo, Redo, Delete, Copy, Save, Save as,
+From left to right: the seven tools, colour and size, Undo, Redo, Delete, Copy, Copy text, Save, Save as,
 Previous image, the page (e.g. `3 / 6`) and Next image (these three only for a Steps
 recording), Always on top and the key help (`?`).
 
@@ -224,6 +225,7 @@ The help window lists the same lines as this table (it is built from one list in
 | `Ctrl+Z` / `Ctrl+Y` or `Ctrl+Shift+Z` | Undo / redo (everything: add, move, resize, style, delete, text, crop) |
 | `Delete`, `Backspace` | Delete the selected annotations |
 | `Ctrl+C` | Copy the edited image to the clipboard |
+| `Ctrl+T` | Copy the text of the image to the clipboard (German and English), see **Copy text** below |
 | `Ctrl+S` | Save the edited image as `…_edited.png` (enabled after a change) |
 | `Ctrl+Shift+S` | Save as PNG or JPG (quality 90) anywhere |
 | `Ctrl++` / `Ctrl+-` | Zoom in / out in steps of 25 % (also `Ctrl+=` and the keypad keys) |
@@ -275,6 +277,38 @@ the image without saving. There is no project format.
 
 **Clipboard:** after a capture the clipboard holds the unchanged image until you press Copy.
 Steps images are never put on the clipboard.
+
+**Copy text** (`Ctrl+T`, the button with a T in a frame next to Copy): recognises the text of
+the image shown and puts it on the clipboard as plain text, with the line breaks of the
+image; empty lines at the start and the end are left out. It reads the capture without
+your annotations (a blurred area is read too), the whole image or only the crop; for a Steps
+recording the image shown. The recognition uses the Tesseract program installed on the
+system, always with German and English together, on the image enlarged to twice its size
+(this reads small screen text better). It runs in the background: the status bar shows
+"Recognising text…", then "Copied 312 characters" (or "No text found in the image", the
+clipboard then stays as it was). Meanwhile the button is disabled and the editor stays
+usable; opening another image still copies the text of the first one. After 30 seconds the
+recognition is aborted with a message. Without Tesseract, or with neither German nor
+English installed for it, the button is disabled and its tooltip says "Tesseract is not
+installed"; with only one of the two languages it runs with that one and the status bar
+names the missing one. This is checked once when the program starts: restart screenshot
+after installing Tesseract. Errors are shown in the status bar and logged with Tesseract's
+full error output.
+
+Install Tesseract with the German language data:
+
+- **Linux** (Debian, Ubuntu): `sudo apt install tesseract-ocr tesseract-ocr-deu`
+  (English is included).
+- **macOS** ([Homebrew](https://brew.sh)): `brew install tesseract tesseract-lang`.
+  screenshot also finds it in Homebrew's folders `/opt/homebrew/bin` and `/usr/local/bin`,
+  which apps started from the Finder do not have on their search path.
+- **Windows**: the installer of the UB Mannheim
+  (<https://github.com/UB-Mannheim/tesseract/wiki>); tick German under "Additional language
+  data" and add the installation folder (e.g. `C:\Program Files\Tesseract-OCR`) to the `PATH`
+  (System > About > Advanced system settings > Environment Variables), then restart
+  screenshot.
+
+Check with `tesseract --list-langs`: the list must contain `deu` and `eng`.
 
 **Strip:** below the image the captures of the capture folder in pages of 20 (newest first;
 a Steps recording counts as one entry; the last page holds the rest). Click one to open it.
@@ -535,7 +569,9 @@ simulated mouse and keys, undo/redo, blur, crop, saving rules, Steps paging, str
 click, `Enter` and `Space`, strip pages with their triangles and arrow keys, settings memory, Open editor with and without captures and while
 capturing, zoom keys and wheel, middle-button panning, drawing while zoomed, strip sizes
 and their fallback, `F6` / `Esc` / `Home` / `End`, the focus frame colour as actually
-painted, the toolbar icons and tooltips), the settings dialog (validation, changing shortcuts with fallback when one is taken,
+painted, the toolbar icons and tooltips, Copy text: the image handed to Tesseract, the
+disabled button without it, errors, and with a real Tesseract the recognised text, timeout and
+Quit; these are skipped where Tesseract is not installed), the settings dialog (validation, changing shortcuts with fallback when one is taken,
 keeping unknown settings keys, broken files), releasing hotkeys on all three platforms, and
 the autostart entries of all three platforms (written into a temporary folder or a fake
 registry). Real captures, the tray icon, real hotkeys, the real window lists, real click
