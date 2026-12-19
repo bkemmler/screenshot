@@ -1,6 +1,8 @@
-"""Editor on the offscreen platform (F-17, F-20 to F-28, F-32 to F-36)."""
+"""Editor on the offscreen platform (F-17, F-20 to F-28, F-32 to F-36, F-60 to F-65)."""
+import html
 import json
 import math
+from pathlib import Path
 
 import pytest
 from PySide6 import QtCore, QtGui, QtTest, QtWidgets
@@ -124,19 +126,19 @@ def test_enter_in_the_strip_opens_the_marked_entry_and_keeps_the_focus(ed, tmp_p
     assert ed.tool == "frame"
 
 
-def test_arrow_keys_outside_the_strip_leave_the_mark(ed, tmp_path, monkeypatch):
+def test_return_in_the_image_opens_nothing(ed, tmp_path, monkeypatch):
     _older, _folder, newest, opened = strip_with_three(ed, tmp_path, monkeypatch)
     ed.view.setFocus()
-    for key in (Qt.Key.Key_Right, Qt.Key.Key_Left, Qt.Key.Key_Down, Qt.Key.Key_Return):
-        QtTest.QTest.keyClick(ed.view, key)
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Return)
     assert ed.strip.currentRow() == 0 and ed.entry == newest and opened == []
 
 
-def test_a_click_in_the_strip_opens_once(ed, tmp_path, monkeypatch):
+def test_a_click_in_the_strip_opens_once_and_takes_the_focus(ed, tmp_path, monkeypatch):
     older, _folder, _newest, opened = strip_with_three(ed, tmp_path, monkeypatch)
+    ed.view.setFocus()
     vp = ed.strip.viewport()
     QtTest.QTest.mouseClick(vp, Qt.MouseButton.LeftButton, pos=ed.strip.visualItemRect(ed.strip.item(2)).center())
-    assert opened == [older] and ed.entry == older
+    assert opened == [older] and ed.entry == older and ed.strip.hasFocus()
 
 
 # --- pixelation (F-21) -------------------------------------------------------------------------
@@ -529,7 +531,9 @@ def test_open_editor_on_an_empty_folder_and_nothing_crashes(ed, tmp_path, monkey
     assert ed.scene.items() == [] and ed.stack.count() == 0
     for key, mods in ((Qt.Key.Key_Plus, Qt.KeyboardModifier.ControlModifier),
                       (Qt.Key.Key_1, Qt.KeyboardModifier.ControlModifier), (Qt.Key.Key_Home, Qt.KeyboardModifier.NoModifier),
-                      (Qt.Key.Key_End, Qt.KeyboardModifier.NoModifier), (Qt.Key.Key_PageDown, Qt.KeyboardModifier.NoModifier)):
+                      (Qt.Key.Key_End, Qt.KeyboardModifier.NoModifier), (Qt.Key.Key_PageDown, Qt.KeyboardModifier.NoModifier),
+                      (Qt.Key.Key_Right, Qt.KeyboardModifier.NoModifier), (Qt.Key.Key_Left, Qt.KeyboardModifier.NoModifier),
+                      (Qt.Key.Key_Right, Qt.KeyboardModifier.ControlModifier)):
         QtTest.QTest.keyClick(ed.view, key, mods)
     assert ed.zoom is None and ed.windowTitle() == "screenshot" and ed.problems == []
 
@@ -785,3 +789,176 @@ def test_home_while_editing_a_caption_moves_the_text_cursor(ed, tmp_path):
     QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Home)
     QtTest.QTest.keyClicks(ed.view, "X")
     assert ed.page == 1 and ed.scene.focusItem().toPlainText() == "Xab"
+
+
+# --- focus and paging with the arrow keys (F-64) ---------------------------------------------
+
+def test_left_and_right_in_the_image_open_the_neighbours_in_strip_order(ed, tmp_path, monkeypatch):
+    older, folder, newest, opened = strip_with_three(ed, tmp_path, monkeypatch)
+    ed.view.setFocus()
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Left)  # newest is the first entry: nothing
+    assert opened == [] and ed.entry == newest
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Right)
+    assert ed.entry == folder and ed.page == 0 and ed.image.pixelColor(5, 5) == QtGui.QColor("red")
+    assert ed.strip.currentRow() == 1 and ed.view.hasFocus()  # the mark follows, the focus stays
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Right)
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Right)  # older is the last entry: nothing more
+    assert opened == [folder, older] and ed.entry == older and ed.strip.currentRow() == 2
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Left)
+    assert ed.entry == folder and ed.page == 0 and ed.strip.currentRow() == 1
+
+
+def test_left_and_right_save_silently_and_keep_a_failed_image_once(ed, tmp_path, monkeypatch):
+    _older, folder, newest, _opened = strip_with_three(ed, tmp_path, monkeypatch)
+    ed.view.setFocus()
+    add_shape(ed, "frame", 20, 20, 80, 60)
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Right)
+    assert edited_path(newest).exists() and ed.entry == folder  # F-36
+    add_shape(ed, "frame", 20, 20, 80, 60)
+
+    def broken(_image, target):
+        raise OSError(f"could not write {target}: disk full")
+    monkeypatch.setattr(editor_module, "write_image", broken)
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Left)
+    assert ed.entry == folder and "disk full" in ed.problems[0] and ed.strip.currentRow() == 1
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Left)  # second attempt goes ahead without the annotations
+    assert ed.entry == newest and not edited_path(folder / "001.png").exists()
+
+
+def test_right_from_an_image_outside_the_strip_opens_the_newest(ed, tmp_path, monkeypatch):
+    _older, _folder, newest, _opened = strip_with_three(ed, tmp_path, monkeypatch)
+    pixmap = QtGui.QPixmap(50, 40)
+    pixmap.fill(QtGui.QColor("blue"))
+    ed.open_capture(None, pixmap)  # a capture that could not be saved is not in the strip
+    ed.view.setFocus()
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Left)
+    assert ed.entry is None
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Right)
+    assert ed.entry == newest
+
+
+def test_down_and_up_move_the_focus_and_a_click_into_the_image_takes_it(ed, tmp_path, monkeypatch):
+    _older, _folder, newest, opened = strip_with_three(ed, tmp_path, monkeypatch)
+    ed.view.setFocus()
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Down)
+    assert ed.strip.hasFocus() and ed.strip.currentRow() == 0
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Right)  # the strip keeps its own arrows
+    assert ed.strip.currentRow() == 1 and opened == [] and ed.strip.hasFocus()
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Up)
+    assert ed.view.hasFocus() and ed.entry == newest and opened == []
+    for tool in ("select", "frame", "arrow", "text", "number", "blur", "crop"):
+        ed.set_tool(tool)
+        ed.strip.setFocus()
+        QtTest.QTest.mouseClick(ed.view.viewport(), Qt.MouseButton.LeftButton, pos=ed.view.mapFromScene(P(30, 30)))
+        assert ed.view.hasFocus(), tool
+        ed.commit()
+
+
+def test_ctrl_left_and_right_page_in_the_image_and_in_the_strip(ed, tmp_path, monkeypatch):
+    _older, folder, _newest, _opened = strip_with_three(ed, tmp_path, monkeypatch)
+    ed.open_entry(folder)
+    ctrl = Qt.KeyboardModifier.ControlModifier
+    ed.view.setFocus()
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Right, ctrl)
+    assert ed.entry == folder and ed.page == 1 and ed.view.hasFocus()
+    ed.strip.setFocus()
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Left, ctrl)
+    assert ed.page == 0 and ed.strip.currentRow() == 1 and ed.strip.hasFocus()  # the list's own Ctrl+Left is off
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Right, ctrl)
+    assert ed.page == 1 and ed.strip.currentRow() == 1
+
+
+def test_arrow_keys_do_not_scroll_a_zoomed_image(ed, tmp_path):
+    zoomed_editor(ed, tmp_path)
+    ed.set_zoom(4)
+    h, v = ed.view.horizontalScrollBar(), ed.view.verticalScrollBar()
+    h.setValue(h.maximum() // 2)
+    v.setValue(v.maximum() // 2)
+    before = (h.value(), v.value())
+    frame = add_shape(ed, "frame", 20, 20, 80, 60)
+    frame.setSelected(True)  # a selected annotation does not change that
+    for key in (Qt.Key.Key_Left, Qt.Key.Key_Right, Qt.Key.Key_Up):
+        for mods in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.ShiftModifier, Qt.KeyboardModifier.AltModifier):
+            QtTest.QTest.keyClick(ed.view, key, mods)
+    assert (h.value(), v.value()) == before and ed.view.hasFocus() and frame.pos() == P(0, 0)
+
+
+def test_arrows_while_editing_a_caption_only_move_the_text_cursor(ed, tmp_path, monkeypatch):
+    _older, folder, _newest, _opened = strip_with_three(ed, tmp_path, monkeypatch)
+    ed.open_entry(folder)
+    ed.go(1)
+    ed.view.setFocus()
+    ed.set_tool("text")
+    QtTest.QTest.mouseClick(ed.view.viewport(), Qt.MouseButton.LeftButton, pos=ed.view.mapFromScene(P(20, 20)))
+    QtTest.QTest.keyClicks(ed.view, "ab")
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Left)
+    QtTest.QTest.keyClicks(ed.view, "X")
+    assert ed.scene.focusItem().toPlainText() == "aXb"
+    # where Ctrl+arrows and Up/Down put the text cursor differs on macOS; only check that they trigger nothing
+    ctrl = Qt.KeyboardModifier.ControlModifier
+    for key, mods in ((Qt.Key.Key_Left, ctrl), (Qt.Key.Key_Right, ctrl), (Qt.Key.Key_Down, Qt.KeyboardModifier.NoModifier),
+                      (Qt.Key.Key_Up, Qt.KeyboardModifier.NoModifier), (Qt.Key.Key_Right, Qt.KeyboardModifier.NoModifier)):
+        QtTest.QTest.keyClick(ed.view, key, mods)
+    assert ed.entry == folder and ed.page == 1 and ed.view.hasFocus()
+    assert ed.scene.focusItem().toPlainText() == "aXb"
+
+
+def test_the_focus_frame_keeps_the_layout(ed, tmp_path, monkeypatch):
+    strip_with_three(ed, tmp_path, monkeypatch)
+    ed.view.setFocus()
+    QtWidgets.QApplication.processEvents()
+    geometry = (ed.view.geometry(), ed.view.viewport().geometry(), ed.strip.geometry())
+    assert ed.view.frameWidth() == ed.strip.frameWidth() == 2
+    ed.strip.setFocus()
+    QtWidgets.QApplication.processEvents()
+    assert (ed.view.geometry(), ed.view.viewport().geometry(), ed.strip.geometry()) == geometry
+    assert "#0078d4" in ed.centralWidget().styleSheet()
+
+
+# --- key help (F-65) ---------------------------------------------------------------------------
+
+def test_f1_shows_the_keys_and_the_current_hotkeys_and_closes_again(ed, tmp_path):
+    ed.open_latest()
+    active(ed)
+    ed.settings["hotkeys"] = {**ed.settings["hotkeys"], "region": "Ctrl+Shift+X"}  # as the settings dialog does
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_F1)
+    assert ed.help.isVisible() and ed.help.parent() is ed
+    text = ed.help.text()
+    assert "Ctrl+Shift+X" in text and "Region" in text and "Ctrl+Alt+E" in text and "Open editor" in text
+    assert "Frame tool" in text and "In the strip: open the marked capture" in text
+    QtTest.QTest.keyClick(ed.help, Qt.Key.Key_Escape)
+    assert not ed.help.isVisible()
+    help_button = next(a for a in ed.findChildren(QtGui.QAction) if a.text() == "?")
+    assert "F1" in help_button.toolTip()
+    help_button.trigger()
+    assert ed.help.isVisible()
+    QtTest.QTest.keyClick(ed.help, Qt.Key.Key_F1)
+    assert not ed.help.isVisible()
+    help_button.trigger()
+    QtTest.QTest.mouseClick(ed.help, Qt.MouseButton.LeftButton)
+    assert not ed.help.isVisible()
+    help_button.trigger()
+    ed.set_tool("frame")
+    ed.escape()  # Esc reaching the editor closes it too, the tool stays
+    assert not ed.help.isVisible() and ed.tool == "frame"
+
+
+def test_the_help_follows_always_on_top_and_hides_with_the_editor(ed, tmp_path):
+    ed.open_latest()
+    ed.top_action.trigger()
+    ed.show_help()
+    assert ed.help.isVisible() and ed.help.windowFlags() & Qt.WindowType.WindowStaysOnTopHint
+    ed.hide()  # as for a capture (F-06)
+    assert not ed.help.isVisible()
+
+
+def test_help_lists_every_toolbar_shortcut_and_readme_every_help_line(ed):
+    ed.show_help()
+    text = ed.help.text()
+    native = QtGui.QKeySequence.SequenceFormat.NativeText
+    for act in ed.findChildren(QtGui.QAction):
+        if act.shortcut().toString() and act.text():
+            assert html.escape(act.shortcut().toString(native)) in text, act.text()
+    readme = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
+    for _keys, line in editor_module.HELP_KEYS:
+        assert line in readme

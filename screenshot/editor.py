@@ -1,15 +1,16 @@
-"""Editor window (F-05, F-17, F-20 to F-28, F-32 to F-36, F-60 to F-63).
+"""Editor window (F-05, F-17, F-20 to F-28, F-32 to F-36, F-60 to F-65).
 
 Scene coordinates are image pixels. The background is the capture; annotations are items on
 top of it. Nothing but the rendered image is ever written (no project format, F-34).
 """
+import html
 import math
 import re
 from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from .core import PALETTE, SIZES, THUMBS, log, store_editor_settings
+from .core import LABELS, PALETTE, SIZES, THUMBS, log, store_editor_settings
 
 Qt = QtCore.Qt
 # shortcut: fixed block size in image pixels; text much larger than ~40 px may stay guessable,
@@ -23,6 +24,33 @@ CAPTURE_NAME = re.compile(r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_((region|window|fulls
 TOOLS = [("select", "Select", "V"), ("frame", "Frame", "R"), ("arrow", "Arrow", "A"), ("text", "Text", "T"),
          ("number", "Number", "N"), ("blur", "Blur", "B"), ("crop", "Crop", "C")]
 LIGHT = {"#ffd400", "#ffffff"}  # palette colours that need black digits on a number marker
+ARROWS = {Qt.Key.Key_Left: -1, Qt.Key.Key_Right: 1, Qt.Key.Key_Up: 0, Qt.Key.Key_Down: 0}
+# F-64: the area with the focus gets a 2 px frame in the blue of the app icon; the other keeps a
+# transparent one of the same width, so the layout does not move when the focus changes
+FOCUS_FRAME = ("QGraphicsView, QListWidget { border: 2px solid transparent; }"
+               " QGraphicsView:focus, QListWidget:focus { border-color: #0078d4; }")
+SK = QtGui.QKeySequence.StandardKey
+# F-65: keys of the editor besides the tools (TOOLS), for the help window (F1). README.md
+# repeats each text in its key table; tests check that, and that every toolbar shortcut is listed.
+HELP_KEYS = [
+    ((SK.Undo, SK.Redo), "Undo / redo"),
+    ((SK.Delete, "Backspace"), "Delete the selected annotations"),
+    ((SK.Copy,), "Copy the edited image to the clipboard"),
+    ((SK.Save,), "Save the edited image"),
+    (("Ctrl+Shift+S",), "Save as PNG or JPG"),
+    (("Ctrl++", "Ctrl+-"), "Zoom in / out"),
+    (("Ctrl+0", "Ctrl+1"), "Fit the image into the window / show it at 100 %"),
+    (("Ctrl+Left", "Ctrl+Right", "PgUp", "PgDown"), "Previous / next image of a Steps recording"),
+    (("Home", "End"), "In the image: first / last image of a Steps recording"),
+    (("Left", "Right"), "In the image: open the previous / next capture of the strip"),
+    (("Down", "F6"), "In the image: focus to the strip"),
+    (("Esc",), "In the image: Select tool"),
+    (("Left", "Right", "Home", "End"), "In the strip: move the mark"),
+    (("Return",), "In the strip: open the marked capture"),
+    (("Up", "Esc", "F6"), "In the strip: focus to the image"),
+    (("Ctrl++", "Ctrl+-"), "In the strip: change the thumbnail size"),
+    (("F1",), "Show or close this key help"),
+]
 
 
 def edited_path(path):
@@ -350,9 +378,27 @@ class View(QtWidgets.QGraphicsView):
         e.accept()
 
     def keyPressEvent(self, e):
-        """F-63: Home and End page to the first and last image; not while a caption is edited."""
-        if e.key() in (Qt.Key.Key_Home, Qt.Key.Key_End) and self.scene().focusItem() is None:
-            self.editor.go_to(0 if e.key() == Qt.Key.Key_Home else len(self.editor.pages) - 1)
+        """F-63, F-64: Home/End page to the first/last image, Ctrl+Left/Right page, Left/Right open
+        the neighbouring capture of the strip, Down moves the focus to the strip. The arrows never
+        scroll. While a caption is edited all these keys only move its text cursor."""
+        ed, key = self.editor, e.key()
+        editing = self.scene().focusItem() is not None
+        if key in ARROWS:
+            if editing:  # to the caption only: the scroll area would scroll if the cursor cannot move
+                QtWidgets.QApplication.sendEvent(self.scene(), e)
+            else:
+                mods = e.modifiers() & ~Qt.KeyboardModifier.KeypadModifier  # macOS marks arrows as keypad keys
+                step = ARROWS[key]
+                if key == Qt.Key.Key_Down and mods == Qt.KeyboardModifier.NoModifier:
+                    ed.strip.setFocus()
+                elif step and mods == Qt.KeyboardModifier.ControlModifier:
+                    ed.go(step)
+                elif step and mods == Qt.KeyboardModifier.NoModifier:
+                    ed.open_neighbour(step)
+            e.accept()
+            return
+        if key in (Qt.Key.Key_Home, Qt.Key.Key_End) and not editing:
+            ed.go_to(0 if key == Qt.Key.Key_Home else len(ed.pages) - 1)
             return
         super().keyPressEvent(e)
 
@@ -439,7 +485,7 @@ class Editor(QtWidgets.QMainWindow):
 
     def __init__(self, settings, settings_path, out):
         super().__init__()
-        self.settings_path, self.out = settings_path, out
+        self.settings, self.settings_path, self.out = settings, settings_path, out  # settings: F-65 shows the hotkeys
         self.styles = settings["editor"]  # remembered styles and always_on_top, stored on change
         self.stack = QtGui.QUndoStack(self)
         self.scene = QtWidgets.QGraphicsScene(self)
@@ -507,6 +553,8 @@ class Editor(QtWidgets.QMainWindow):
         self.top_action.setCheckable(True)
         self.top_action.setChecked(self.styles["always_on_top"])
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, self.styles["always_on_top"])
+        self.add_action(bar, "?", self.show_help, Qt.Key.Key_F1).setToolTip(
+            f"Keys ({QtGui.QKeySequence(Qt.Key.Key_F1).toString(QtGui.QKeySequence.SequenceFormat.NativeText)})")
         # window-wide keys without a button; one action per key, two for the same key would be ambiguous
         zoom_in = {QtGui.QKeySequence(k).toString(): QtGui.QKeySequence(k) for k in [
             *QtGui.QKeySequence.keyBindings(QtGui.QKeySequence.StandardKey.ZoomIn), "Ctrl++", "Ctrl+="]}
@@ -531,13 +579,25 @@ class Editor(QtWidgets.QMainWindow):
         self.strip.viewport().installEventFilter(self)  # Ctrl+wheel changes the size (F-62)
         self.strip.itemClicked.connect(self.open_item)
         # F-29: not itemActivated, which fires on a single or double click depending on the platform
-        # and not for Enter on macOS; a shortcut on the strip only acts while it has the focus
-        enter = QtGui.QAction(self.strip)
-        enter.setShortcuts([QtGui.QKeySequence(Qt.Key.Key_Return), QtGui.QKeySequence(Qt.Key.Key_Enter)])
-        enter.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
-        enter.triggered.connect(lambda: self.open_item(self.strip.currentItem()))
-        self.strip.addAction(enter)
+        # and not for Enter on macOS; a shortcut on the strip only acts while it has the focus.
+        # F-64: Up and Ctrl+Left/Right replace the list's own meaning of these keys.
+        for keys, slot in (((Qt.Key.Key_Return, Qt.Key.Key_Enter), lambda: self.open_item(self.strip.currentItem())),
+                           ((Qt.Key.Key_Up,), lambda: self.view.setFocus()),
+                           (("Ctrl+Left",), lambda: self.go(-1)),
+                           (("Ctrl+Right",), lambda: self.go(1))):
+            act = QtGui.QAction(self.strip)
+            act.setShortcuts([QtGui.QKeySequence(k) for k in keys])
+            act.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
+            act.triggered.connect(slot)
+            self.strip.addAction(act)
+        # F-65: a tool window of the editor stays in front of it; the event filter closes it
+        self.help = QtWidgets.QLabel(self, Qt.WindowType.Tool)
+        self.help.setWindowTitle("screenshot - keys")
+        self.help.setTextFormat(Qt.TextFormat.RichText)
+        self.help.setMargin(12)
+        self.help.installEventFilter(self)
         central = QtWidgets.QWidget()
+        central.setStyleSheet(FOCUS_FRAME)
         box = QtWidgets.QVBoxLayout(central)
         box.setContentsMargins(0, 0, 0, 0)
         box.addWidget(self.view)
@@ -748,14 +808,50 @@ class Editor(QtWidgets.QMainWindow):
     # --- keyboard (F-63) --------------------------------------------------------------------
 
     def escape(self):
-        """Esc in the strip goes back to the image; in the image it selects the Select tool."""
-        if self.strip.hasFocus():
+        """Esc closes the key help (F-65); in the strip it goes back to the image; in the image it
+        selects the Select tool."""
+        if self.help.isVisible():  # the help window may not have got the focus
+            self.help.close()
+        elif self.strip.hasFocus():
             self.view.setFocus()
         else:
             self.set_tool("select")
 
     def toggle_focus(self):
         (self.view if self.strip.hasFocus() else self.strip).setFocus()
+
+    def open_neighbour(self, step):
+        """F-64: open the entry left (-1) or right (+1) of the one shown in the strip, as a click
+        would (F-36). An image not in the strip (unsaved capture, no image, another capture
+        folder) counts as standing before the first entry: Right opens the newest."""
+        entries = [self.strip.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.strip.count())]
+        i = (entries.index(str(self.entry)) if self.entry is not None and str(self.entry) in entries else -1) + step
+        if 0 <= i < len(entries):
+            self.open_item(self.strip.item(i))
+
+    def show_help(self):
+        """F-65: the editor keys and the global shortcuts as currently set; F1, Esc or a click closes it."""
+        if self.help.isVisible():
+            self.help.close()
+            return
+        native = QtGui.QKeySequence.SequenceFormat.NativeText
+        rows = [("Tools", None), *((key, f"{label} tool") for _, label, key in TOOLS), ("Keys", None)]
+        rows += [(" / ".join(QtGui.QKeySequence(k).toString(native) for k in keys), text) for keys, text in HELP_KEYS]
+        # the hotkeys as stored: on macOS their Ctrl is the Control key, which Qt's native text would show as Cmd
+        rows += [("Global shortcuts", None), *((self.settings["hotkeys"][m], label) for m, label in LABELS.items())]
+        self.help.setText("<table cellspacing='4'>" + "".join(
+            f"<tr><td colspan='2'><br><b>{html.escape(k)}</b></td></tr>" if t is None
+            else f"<tr><td>{html.escape(k)}&nbsp;&nbsp;</td><td>{html.escape(t)}</td></tr>" for k, t in rows) + "</table>")
+        self.help.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, self.styles["always_on_top"])  # F-27: above the editor
+        self.help.adjustSize()
+        self.help.move(self.geometry().center() - self.help.rect().center())
+        self.help.show()
+        self.help.raise_()
+        self.help.activateWindow()
+
+    def hideEvent(self, e):
+        self.help.close()  # F-06: never left behind in front of a capture
+        super().hideEvent(e)
 
     # --- strip (F-26) -----------------------------------------------------------------------
 
@@ -798,6 +894,10 @@ class Editor(QtWidgets.QMainWindow):
         log.info("editor: strip size %dx%d", *THUMBS[i])
 
     def eventFilter(self, obj, e):
+        if obj is self.help and (e.type() == QtCore.QEvent.Type.MouseButtonPress or (
+                e.type() == QtCore.QEvent.Type.KeyPress and e.key() in (Qt.Key.Key_F1, Qt.Key.Key_Escape))):
+            self.help.close()  # F-65
+            return True
         if (obj is self.strip.viewport() and e.type() == QtCore.QEvent.Type.Wheel
                 and e.modifiers() & Qt.KeyboardModifier.ControlModifier):
             self.strip_wheel += e.angleDelta().y()  # touchpads send many small steps

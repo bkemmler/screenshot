@@ -209,25 +209,39 @@ Colour (six fixed colours) and size (three line widths for Frame and Arrow, thre
 for Text and Number) are chosen in the toolbar per tool and remembered. With annotations
 selected, the choice changes them instead. Blur and Crop have no style.
 
-**Other keys:**
+**Keys:** `F1` or the `?` button at the end of the toolbar shows all keys in a small window,
+with the global shortcuts as currently set in the settings; `F1`, `Esc` or a click closes it.
+The help window lists the same lines as this table (it is built from one list in the code).
 
 | Key | Action |
 |---|---|
 | `Ctrl+Z` / `Ctrl+Y` or `Ctrl+Shift+Z` | Undo / redo (everything: add, move, resize, style, delete, text, crop) |
 | `Delete`, `Backspace` | Delete the selected annotations |
 | `Ctrl+C` | Copy the edited image to the clipboard |
-| `Ctrl+S` | Save (enabled after a change) |
+| `Ctrl+S` | Save the edited image as `…_edited.png` (enabled after a change) |
 | `Ctrl+Shift+S` | Save as PNG or JPG (quality 90) anywhere |
-| `PageUp` / `PageDown` | Previous / next step of a Steps recording |
-| `Home` / `End` | First / last step of a Steps recording (focus in the image; in the strip they move the mark to the first / last entry) |
-| `Ctrl` + wheel | Zoom in or out at the mouse pointer (over the strip: change the strip size) |
-| `Ctrl++` / `Ctrl+-` | Zoom in / out in steps of 25 % (also `Ctrl+=` and the keypad keys); with the focus in the strip they change the strip size |
+| `Ctrl++` / `Ctrl+-` | Zoom in / out in steps of 25 % (also `Ctrl+=` and the keypad keys) |
 | `Ctrl+0` / `Ctrl+1` | Fit the image into the window / show it at 100 % |
-| Wheel, `Shift` + wheel | Scroll a zoomed image up/down, left/right; the scroll bars and dragging with the middle mouse button move it too |
-| `F6` | Move the focus between image and strip |
-| `Esc` | In the strip: back to the image. In the image: Select tool |
+| `Ctrl+Left` / `Ctrl+Right`, `PageUp` / `PageDown` | Previous / next image of a Steps recording (`Ctrl`+arrows with the focus in the image or in the strip) |
+| `Home` / `End` | In the image: first / last image of a Steps recording |
+| `Left` / `Right` | In the image: open the previous / next capture of the strip (see **Strip** below) |
+| `Down`, `F6` | In the image: focus to the strip |
+| `Esc` | In the image: Select tool |
+| `Left` / `Right`, `Home` / `End` | In the strip: move the mark |
+| `Enter` | In the strip: open the marked capture (a Steps recording at its first image); the focus stays in the strip |
+| `Up`, `Esc`, `F6` | In the strip: focus to the image |
+| `Ctrl++` / `Ctrl+-` | In the strip: change the thumbnail size |
+| `F1` | Show or close this key help |
+| `Ctrl` + wheel | Zoom in or out at the mouse pointer (over the strip: change the strip size) |
+| Wheel, `Shift` + wheel | Scroll a zoomed image up/down, left/right; the scroll bars and dragging with the middle mouse button move it too. The arrow keys do not scroll. |
 
-On macOS the platform keys apply (`Cmd` instead of `Ctrl`, `Cmd+Shift+Z` for redo).
+While a text is being edited, the arrow keys (also with `Ctrl`), `Home` and `End` only move
+its text cursor. A mouse click into the image or the strip moves the focus there as well;
+the area with the focus has a blue frame.
+
+On macOS the platform keys apply (`Cmd` instead of `Ctrl`, `Cmd+Shift+Z` for redo); the
+help window shows them that way. The global shortcuts appear there as entered in the
+settings, where `Ctrl` is the Control key (see [Hotkeys](#hotkeys)).
 
 **Zoom:** from "fitted" up to 800 %. Fitted means the whole image fits into the window;
 an image smaller than the window is shown at 100 % then, never enlarged, so for such an
@@ -252,9 +266,15 @@ Steps images are never put on the clipboard.
 
 **Strip:** below the image the latest 20 captures of the capture folder (newest first;
 a Steps recording counts as one entry). Click one to open it. With the strip focused
-(click it, `Tab` or `F6` to it), the arrow keys, `Home` and `End` move the mark and `Enter`
-opens the marked entry (a Steps recording at its first image); the focus stays in the
-strip. `Esc` or `F6` returns to the image.
+(click it, `Down`, `Tab` or `F6` to it), the arrow keys, `Home` and `End` move the mark and
+`Enter` opens the marked entry (a Steps recording at its first image); the focus stays in
+the strip. `Up`, `Esc` or `F6` returns to the image.
+
+With the focus in the image, `Left` / `Right` open the entry left / right of the one shown,
+at once, and the mark follows; at either end nothing happens. Leaving the image saves its
+annotations as for a click in the strip. An image that is not in the strip (a capture that
+could not be saved, an editor without an image, an image from a previous capture folder)
+counts as standing before the first entry: `Right` opens the newest, `Left` does nothing.
 
 The strip has four thumbnail sizes, 120×72, 180×108, 240×144 and 300×180, in one row; the
 strip is as high as the size needs and the window keeps its size. Change it with `Ctrl` +

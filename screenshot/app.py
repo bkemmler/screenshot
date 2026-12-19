@@ -11,8 +11,8 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import VERSION, autostart, windowlist
 from .editor import Editor
-from .core import (config_dir, control_pos, crop, draw_mark, load_settings, log, logical_rect, make_steps_dir,
-                   remove_steps_dir, save_png, save_step, setup_logging, update_settings, window_at)
+from .core import (LABELS, config_dir, control_pos, crop, draw_mark, load_settings, log, logical_rect,
+                   make_steps_dir, remove_steps_dir, save_png, save_step, setup_logging, update_settings, window_at)
 
 if sys.platform == "win32":
     from . import hotkeys_win as hotkeys
@@ -31,8 +31,6 @@ PAUSED = QtGui.QColor(255, 170, 0)  # frame colour of a paused Steps recording (
 MENU_DELAY_MS = 400  # let the tray menu disappear before the screen is grabbed
 BORDER = 3  # width of the Steps frame around the region
 HIDE_DELAY_MS = 200  # let a hidden editor disappear from the screen before the grab (F-06)
-LABELS = {"region": "Region", "window": "Window", "fullscreen": "Fullscreen", "steps": "Steps",
-          "editor": "Open editor"}  # F-60: not a capture, capture() hands it to show_editor()
 HOTKEY_HELP = ("Modifiers joined with +, then one key, e.g. Ctrl+Alt+R.\nModifiers: Ctrl, Alt, Shift, Super"
                " (macOS also Cmd, Option).\nKeys: a letter or digit, F1 to F12, Space.")
 
