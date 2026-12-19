@@ -48,8 +48,9 @@ HELP_KEYS = [
     (("Left", "Right"), "In the image: open the previous / next capture of the strip"),
     (("Down", "F6"), "In the image: focus to the strip"),
     (("Left", "Right", "Home", "End"), "In the strip: move the mark"),
-    (("Return",), "In the strip: open the marked capture"),
-    (("Return",), "In the strip, on a triangle: show the newer / older captures"),
+    (("Return", "Space"), "In the strip: open the marked capture"),
+    (("Return", "Space"), "In the strip, on a triangle: show the newer / older captures"),
+    (("Left", "Right"), "In the strip, on the left / right triangle: show the newer / older captures"),
     (("Up", "F6"), "In the strip: focus to the image"),
     (("Ctrl++", "Ctrl+-"), "In the strip: change the thumbnail size"),
     (("Esc",), "Close the key help, end editing a text, back to Select, otherwise close the editor"),
@@ -661,8 +662,8 @@ class Editor(QtWidgets.QMainWindow):
         self.strip.itemClicked.connect(self.open_item)
         # F-29: not itemActivated, which fires on a single or double click depending on the platform
         # and not for Enter on macOS; a shortcut on the strip only acts while it has the focus.
-        # F-64: Up and Ctrl+Left/Right replace the list's own meaning of these keys.
-        for keys, slot in (((Qt.Key.Key_Return, Qt.Key.Key_Enter), lambda: self.open_item(self.strip.currentItem())),
+        # F-64: Up and Ctrl+Left/Right replace the list's own meaning of these keys, F-69 the space bar's.
+        for keys, slot in (((Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space), lambda: self.open_item(self.strip.currentItem())),
                            ((Qt.Key.Key_Up,), lambda: self.view.setFocus()),
                            (("Ctrl+Left",), lambda: self.go(-1)),
                            (("Ctrl+Right",), lambda: self.go(1))):
@@ -677,6 +678,7 @@ class Editor(QtWidgets.QMainWindow):
         self.help.setTextFormat(Qt.TextFormat.RichText)
         self.help.setMargin(12)
         self.help.installEventFilter(self)
+        self.strip.installEventFilter(self)  # F-69: Left/Right on a triangle page; only now, the filter reads self.help
         central = QtWidgets.QWidget()
         central.setStyleSheet(FOCUS_FRAME)
         box = QtWidgets.QVBoxLayout(central)
@@ -996,18 +998,21 @@ class Editor(QtWidgets.QMainWindow):
         item.setToolTip(name)
         self.strip.addItem(item)
 
-    def page_strip(self, step):
-        """F-69: show the next older (+1) or newer (-1) page; the image shown stays. The strip
-        is at the start of the page with the mark on its first capture, or going back at the
-        end with the mark on its last capture."""
+    def page_strip(self, step, arrow=False):
+        """F-69: show the next older (+1) or newer (-1) page; the image shown stays. After an
+        arrow key on a triangle the mark is on the first capture of the new page (going back:
+        the last), so a held key runs through the pages. Otherwise (Enter, space, click) it stays
+        on the triangle of the same direction, or without one on the last capture (going back:
+        the first). The strip is scrolled to the marked end."""
         self.strip_page += step
         self.refresh_strip()
         rows = [r for r in range(self.strip.count()) if isinstance(self.strip.item(r).data(Qt.ItemDataRole.UserRole), str)]
         if rows:
-            self.strip.setCurrentRow(rows[0] if step > 0 else rows[-1])
+            start = (step > 0) == arrow  # the mark is at the start of the page
+            self.strip.setCurrentRow((rows[0] if arrow else 0) if start else (rows[-1] if arrow else self.strip.count() - 1))
             self.strip.doItemsLayout()  # the list lays out later; the scroll range must be the new one now
             bar = self.strip.horizontalScrollBar()
-            bar.setValue(bar.minimum() if step > 0 else bar.maximum())
+            bar.setValue(bar.minimum() if start else bar.maximum())
         log.info("editor: strip page %d of %d", self.strip_page + 1, max(1, math.ceil(len(self.captures) / STRIP_SIZE)))
 
     def fit_strip(self):
@@ -1046,6 +1051,12 @@ class Editor(QtWidgets.QMainWindow):
                 step = 1 if self.strip_wheel > 0 else -1
                 self.strip_wheel -= step * 120
                 self.strip_step(step)
+            return True
+        if (obj is self.strip and e.type() == QtCore.QEvent.Type.KeyPress and ARROWS.get(e.key())
+                and not e.modifiers() & ~Qt.KeyboardModifier.KeypadModifier  # macOS marks arrows as keypad keys
+                and self.strip.currentItem() is not None
+                and self.strip.currentItem().data(Qt.ItemDataRole.UserRole) == ARROWS[e.key()]):
+            self.page_strip(ARROWS[e.key()], arrow=True)  # F-69: Right on "Older", Left on "Newer"
             return True
         return super().eventFilter(obj, e)
 

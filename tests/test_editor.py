@@ -122,6 +122,10 @@ def test_enter_in_the_strip_opens_the_marked_entry_and_keeps_the_focus(ed, tmp_p
     QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Right)
     QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Enter)  # keypad Enter
     assert opened == [folder, older] and ed.entry == older and ed.strip.hasFocus()
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Home)
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Space)  # the space bar as Enter (F-69)
+    assert opened == [folder, older, newest] and ed.entry == newest and ed.strip.hasFocus()
+    assert ed.strip.currentRow() == 0
     QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_R)  # tool shortcuts still work in the strip
     assert ed.tool == "frame"
 
@@ -978,24 +982,62 @@ def test_a_triangle_pages_without_opening_and_sets_the_mark(ed, tmp_path, monkey
     active(ed)
     opened = []
     monkeypatch.setattr(ed, "open_entry", opened.append)
+    bar = ed.strip.horizontalScrollBar()
     ed.strip.itemClicked.emit(ed.strip.item(20))  # click on "Older captures"
+    QtWidgets.QApplication.processEvents()  # nothing scrolls it away later
     assert ed.strip_page == 1 and ed.entry == captures[0] and opened == []
-    assert ed.strip.currentRow() == 1 and ed.strip.horizontalScrollBar().value() == 0  # at the start, first capture
+    assert kinds(ed)[ed.strip.currentRow()] == ">" and bar.value() == bar.maximum() > 0  # on the same triangle, in view
+    assert ed.strip.viewport().rect().intersects(ed.strip.visualItemRect(ed.strip.item(21)))
     assert "editor: strip page 2 of 3" in caplog.text
     ed.strip.setFocus()
-    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_End)
-    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Return)  # Enter on "Older captures"
-    assert ed.strip_page == 2 and ed.strip.currentRow() == 1 and opened == [] and ed.strip.hasFocus()
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Return)  # Enter on "Older captures": the last page has none
+    assert ed.strip_page == 2 and ed.strip.currentItem().toolTip() == captures[44].name  # its last capture
+    assert opened == [] and ed.strip.hasFocus() and bar.value() == bar.maximum()
     QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Home)
-    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Return)  # Enter on "Newer captures": going back
-    QtWidgets.QApplication.processEvents()  # nothing scrolls it away later
-    bar = ed.strip.horizontalScrollBar()
-    assert ed.strip_page == 1 and ed.strip.currentRow() == 20 and bar.value() == bar.maximum() > 0  # at the end, last capture
-    assert ed.strip.viewport().rect().intersects(ed.strip.visualItemRect(ed.strip.item(21)))  # the triangle in view
-    assert ed.strip.currentItem().toolTip() == captures[39].name
-    ed.strip.itemClicked.emit(ed.strip.item(0))
-    assert ed.strip_page == 0 and ed.strip.currentRow() == 19 and ed.entry == captures[0] and opened == []
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Space)  # space on "Newer captures": one page per press
+    QtWidgets.QApplication.processEvents()
+    assert ed.strip_page == 1 and kinds(ed)[ed.strip.currentRow()] == "<" and ed.strip.currentRow() == 0
+    assert bar.value() == bar.minimum() and opened == []
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Space)  # the first page has no "Newer captures"
+    assert ed.strip_page == 0 and ed.strip.currentRow() == 0 and ed.strip.currentItem().toolTip() == captures[0].name
+    assert bar.value() == bar.minimum() and ed.entry == captures[0] and opened == []
     assert "editor: strip page 1 of 3" in caplog.text
+    ed.strip.itemClicked.emit(ed.strip.item(20))
+    ed.strip.itemClicked.emit(ed.strip.item(0))  # a click on "Newer captures"
+    assert ed.strip_page == 0 and ed.strip.currentRow() == 0 and opened == []
+
+
+def test_left_and_right_on_a_triangle_page_with_the_mark_on_a_capture(ed, tmp_path, monkeypatch):
+    captures = many_captures(tmp_path, 45)
+    ed.resize(800, 600)
+    ed.open_capture(captures[0], None)
+    active(ed)
+    opened = []
+    monkeypatch.setattr(ed, "open_entry", opened.append)
+    ed.strip.setFocus()
+    bar = ed.strip.horizontalScrollBar()
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_End)  # "Older captures"
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Left)  # the other arrow only moves the mark
+    assert ed.strip_page == 0 and ed.strip.currentRow() == 19
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Right)
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Right)  # on "Older captures": the first capture of page two
+    QtWidgets.QApplication.processEvents()
+    assert ed.strip_page == 1 and ed.strip.currentItem().toolTip() == captures[20].name and bar.value() == bar.minimum()
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Left)  # onto "Newer captures"
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Right)  # and off it again
+    assert ed.strip_page == 1 and ed.strip.currentRow() == 1
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Left)
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Left)  # on "Newer captures": the last capture of page one
+    QtWidgets.QApplication.processEvents()
+    assert ed.strip_page == 0 and ed.strip.currentItem().toolTip() == captures[19].name
+    assert bar.value() == bar.maximum() > 0
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Home)
+    for _ in range(60):  # a held key runs through all captures and pages, then stops
+        QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Right)
+    assert ed.strip_page == 2 and ed.strip.currentItem().toolTip() == captures[44].name
+    for _ in range(60):
+        QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Left)
+    assert ed.strip_page == 0 and ed.strip.currentRow() == 0 and opened == [] and ed.entry == captures[0]
 
 
 def test_left_and_right_in_the_image_cross_the_pages_and_stop_at_the_ends(ed, tmp_path):

@@ -233,8 +233,9 @@ The help window lists the same lines as this table (it is built from one list in
 | `Left` / `Right` | In the image: open the previous / next capture of the strip (see **Strip** below) |
 | `Down`, `F6` | In the image: focus to the strip |
 | `Left` / `Right`, `Home` / `End` | In the strip: move the mark |
-| `Enter` | In the strip: open the marked capture (a Steps recording at its first image); the focus stays in the strip |
-| `Enter` | In the strip, on a triangle: show the newer / older captures (a click does the same; see **Strip** below) |
+| `Enter`, `Space` | In the strip: open the marked capture (a Steps recording at its first image); the focus stays in the strip |
+| `Enter`, `Space` | In the strip, on a triangle: show the newer / older captures (a click does the same; see **Strip** below) |
+| `Left` / `Right` | In the strip, on the left / right triangle: show the newer / older captures (see **Strip** below) |
 | `Up`, `F6` | In the strip: focus to the image |
 | `Ctrl++` / `Ctrl+-` | In the strip: change the thumbnail size |
 | `Esc` | Close the key help, end editing a text, back to Select, otherwise close the editor: each press does only the first of these that applies, in the image and in the strip. Closing works like the window's close button (annotations are saved silently); the program keeps running in the tray. |
@@ -278,15 +279,19 @@ Steps images are never put on the clipboard.
 **Strip:** below the image the captures of the capture folder in pages of 20 (newest first;
 a Steps recording counts as one entry; the last page holds the rest). Click one to open it.
 With the strip focused (click it, `Down`, `Tab` or `F6` to it), the arrow keys, `Home` and
-`End` move the mark and `Enter` opens the marked entry (a Steps recording at its first
-image); the focus stays in the strip. `Up` or `F6` returns to the image.
+`End` move the mark and `Enter` or `Space` opens the marked entry (a Steps recording at its
+first image); the focus stays in the strip. `Up` or `F6` returns to the image.
 
 If there are older captures, the last entry of the strip is a triangle pointing right
 ("Older captures"); from the second page on, the first entry is a triangle pointing left
 ("Newer captures"). The triangles are as large as a thumbnail. A click on a triangle, or
-`Enter` on it, shows that page; the image shown stays. The strip then starts at the
-beginning of the new page with the mark on its first capture (going back to newer
-captures: at the end, with the mark on its last capture). A new capture and Open editor
+`Enter` or `Space` on it, shows that page; the image shown stays. The mark then stays on the
+triangle of the same direction on the new page, so pressing again pages on; on the last page
+(no "Older captures") it is on the last capture, on the first page (no "Newer captures") on
+the first capture. `Right` with the mark on the right triangle, or `Left` on the left one,
+also pages, but puts the mark on the first capture of the older page (going newer: on the
+last capture of the newer page), so holding the arrow key runs through all captures and
+pages. The other arrow key just moves the mark off the triangle. A new capture and Open editor
 always return the strip to the first page; opening a capture shows the page it is on.
 
 With the focus in the image, `Left` / `Right` open the capture before / after the one shown,
@@ -527,7 +532,7 @@ placement on all four sides, on another screen or not at all, refused drags onto
 region, clicks on it, Pause/Resume, Stop, and Cancel deleting only the recording's own
 folder), the tray icon click, and the editor (all tools driven with
 simulated mouse and keys, undo/redo, blur, crop, saving rules, Steps paging, strip with
-click and `Enter`, strip pages with their triangles, settings memory, Open editor with and without captures and while
+click, `Enter` and `Space`, strip pages with their triangles and arrow keys, settings memory, Open editor with and without captures and while
 capturing, zoom keys and wheel, middle-button panning, drawing while zoomed, strip sizes
 and their fallback, `F6` / `Esc` / `Home` / `End`, the focus frame colour as actually
 painted, the toolbar icons and tooltips), the settings dialog (validation, changing shortcuts with fallback when one is taken,
