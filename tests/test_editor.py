@@ -1262,6 +1262,7 @@ def text_capture(path, lines=LINES):
     for i, line in enumerate(lines):
         p.drawText(10, 40 * (i + 1), line)
     p.end()
+    assert any(img.pixelColor(x, 30).lightness() < 128 for x in range(420)), "no font: the text was not drawn"
     path.parent.mkdir(parents=True, exist_ok=True)
     assert img.save(str(path))
     return path
@@ -1350,6 +1351,10 @@ def test_a_failing_recognition_is_reported_with_its_stderr(ed_with, tmp_path, mo
     recognise(e)
     assert e.statusBar().currentMessage() == "Text recognition failed, details in the log"
     assert "exit code 1" in caplog.text and "Error" in caplog.text  # Python's error from stderr
+    monkeypatch.setattr(ocr, "command", lambda png, txt: (sys.executable, ["-c", "pass"]))  # ends well, writes nothing
+    recognise(e)
+    assert e.statusBar().currentMessage() == "Text recognition failed, details in the log"
+    assert "exit code 0 (NormalExit), result file missing" in caplog.text
     monkeypatch.setattr(ocr, "command", lambda png, txt: (str(tmp_path / "missing" / "screenshot"), []))
     e.ocr_action.trigger()  # not recognise(): Windows reports the failed start before trigger returns
     wait_done(e)

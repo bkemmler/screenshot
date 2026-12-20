@@ -1347,6 +1347,7 @@ class Editor(QtWidgets.QMainWindow):
             proc.kill()
             proc.waitForFinished(2000)  # Windows cannot delete the files while the process has them open
         result = Path(name + ".txt")
+        result_found = result.exists()
         try:
             out = result.read_text(encoding="utf-8", errors="replace") if result.exists() else ""
         except OSError:
@@ -1359,18 +1360,19 @@ class Editor(QtWidgets.QMainWindow):
                 log.exception("editor: could not delete %s", path)
         proc.deleteLater()
         self.ocr_action.setEnabled(True)
-        if failure is None and (proc.exitStatus() != QtCore.QProcess.ExitStatus.NormalExit or proc.exitCode()):
+        err = bytes(proc.readAllStandardError()).decode("utf-8", "replace")
+        if failure is None and (proc.exitStatus() != QtCore.QProcess.ExitStatus.NormalExit or proc.exitCode()
+                                or not result_found):  # recognise() always writes its result file
             failure = "Text recognition failed, details in the log"
-            err = bytes(proc.readAllStandardError()).decode("utf-8", "replace")
-            log.error("editor: text recognition ended with exit code %d (%s):\n%s%s", proc.exitCode(),
-                      proc.exitStatus().name, out, err)
+            log.error("editor: text recognition ended with exit code %d (%s), result file %s:\n%s%s",
+                      proc.exitCode(), proc.exitStatus().name, "written" if result_found else "missing", out, err)
         if failure:
             log.error("editor: %s", failure)
             self.statusBar().showMessage(failure, 5000)
             return
         text = ocr_text(out)
         if not text:
-            log.info("editor: text recognition found no text")
+            log.info("editor: text recognition found no text%s", f"; Tesseract says:\n{err}" if err.strip() else "")
             self.statusBar().showMessage("No text found in the image", 5000)
             return
         QtGui.QGuiApplication.clipboard().setText(text)
