@@ -7,6 +7,7 @@ dependencies = [
     "pynput>=1.8.2",
     "PySide6-Essentials>=6.6",  # QtCore/Gui/Widgets only; the full PySide6 adds ~300 MB WebEngine
     "python-xlib>=0.33; sys_platform == 'linux'",
+    "tesserocr>=2.13",
 ]
 
 [dependency-groups]

@@ -1,9 +1,10 @@
 # screenshot
 
 Snagit-like capture tool for Linux (X11), macOS and Windows.
-**Version 1.4.0:** tray icon, reserved global hotkeys, region, window and fullscreen
+**Version 1.5.0:** tray icon, reserved global hotkeys, region, window and fullscreen
 capture, step recording (Steps), automatic saving, the editor (open it any time, zoom,
-resizable strip with pages, keyboard navigation, copy the text of an image with Tesseract),
+resizable strip with pages, keyboard navigation, copy the text of an image with the bundled
+Tesseract),
 a settings dialog, optional autostart and a log
 file, built for all three platforms by GitHub Actions.
 
@@ -23,7 +24,7 @@ The builds are **not signed**, so each system asks once for confirmation.
 3. A company-managed PC may block unsigned programs completely (AppLocker, Defender
    policies). Then nothing starts, or an error names the policy; report the message.
 
-**macOS** (Apple Silicon, macOS 14 Sonoma or newer; Qt 6.12 needs macOS 14)
+**macOS** (Apple Silicon, macOS 15 Sequoia or newer; the bundled Tesseract needs macOS 15)
 
 1. Unpack the zip (double-click) and move `screenshot.app` to `Applications` or anywhere else.
 2. First start: right-click `screenshot.app` > **Open** > **Open**. On macOS 15 and later
@@ -282,33 +283,23 @@ Steps images are never put on the clipboard.
 the image shown and puts it on the clipboard as plain text, with the line breaks of the
 image; empty lines at the start and the end are left out. It reads the capture without
 your annotations (a blurred area is read too), the whole image or only the crop; for a Steps
-recording the image shown. The recognition uses the Tesseract program installed on the
-system, always with German and English together, on the image enlarged to twice its size
-(this reads small screen text better). It runs in the background: the status bar shows
+recording the image shown. Nothing needs to be installed: Tesseract 5.5.4 comes with
+screenshot (Python package `tesserocr`, also when run from source), the German and English
+language data (`tessdata_fast` 4.1.0) lie in `screenshot/tessdata/`. Both languages are
+always used together, on the image enlarged to twice its size (this reads small screen text
+better). The recognition runs in a second process of screenshot itself
+(`screenshot --ocr IMAGE RESULT`), so it can be aborted: the status bar shows
 "Recognising text…", then "Copied 312 characters" (or "No text found in the image", the
 clipboard then stays as it was). Meanwhile the button is disabled and the editor stays
 usable; opening another image still copies the text of the first one. After 30 seconds the
-recognition is aborted with a message. Without Tesseract, or with neither German nor
-English installed for it, the button is disabled and its tooltip says "Tesseract is not
-installed"; with only one of the two languages it runs with that one and the status bar
-names the missing one. This is checked once when the program starts: restart screenshot
-after installing Tesseract. Errors are shown in the status bar and logged with Tesseract's
-full error output.
+recognition is aborted with a message. At start the log names the Tesseract version and
+the folder of the language data; if Tesseract cannot be loaded or a language file is
+missing (a broken package), the button is disabled, its tooltip says "Text recognition is
+not available, details in the log" and the log has the error. Errors of a recognition are
+shown in the status bar and logged in full.
 
-Install Tesseract with the German language data:
-
-- **Linux** (Debian, Ubuntu): `sudo apt install tesseract-ocr tesseract-ocr-deu`
-  (English is included).
-- **macOS** ([Homebrew](https://brew.sh)): `brew install tesseract tesseract-lang`.
-  screenshot also finds it in Homebrew's folders `/opt/homebrew/bin` and `/usr/local/bin`,
-  which apps started from the Finder do not have on their search path.
-- **Windows**: the installer of the UB Mannheim
-  (<https://github.com/UB-Mannheim/tesseract/wiki>); tick German under "Additional language
-  data" and add the installation folder (e.g. `C:\Program Files\Tesseract-OCR`) to the `PATH`
-  (System > About > Advanced system settings > Environment Variables), then restart
-  screenshot.
-
-Check with `tesseract --list-langs`: the list must contain `deu` and `eng`.
+The licences of Tesseract, its libraries and the language data are in
+`THIRD-PARTY-NOTICES.txt` (in the packages under `_internal/`, macOS inside the `.app`).
 
 **Strip:** below the image the captures of the capture folder in pages of 20 (newest first;
 a Steps recording counts as one entry; the last page holds the rest). Click one to open it.
@@ -512,7 +503,7 @@ Local build (for the current platform only):
 
 ```bash
 uv run pyinstaller --noconfirm screenshot.spec
-uv run pytest -q tests/frozen_check.py   # starts the built program offscreen, checks pynput is bundled
+uv run pytest -q tests/frozen_check.py   # starts the built program offscreen, checks pynput is bundled and its OCR reads German and English
 ```
 
 The Linux build pulls in `evdev` (a dependency of `pynput`, unused by screenshot), which
@@ -520,7 +511,7 @@ The Linux build pulls in `evdev` (a dependency of `pynput`, unused by screenshot
 
 ## Known limits
 
-- Unsigned builds (see above). The macOS build is for Apple Silicon with macOS 14 or newer.
+- Unsigned builds (see above). The macOS build is for Apple Silicon with macOS 15 or newer.
 - Linux: holding a hotkey down triggers it repeatedly (X key autorepeat).
 - macOS: the live menu bar may stay above the region overlay, so a drag cannot start there.
 - A region lies within one screen. Mixed scale factors on several monitors are untested.
@@ -570,8 +561,8 @@ click, `Enter` and `Space`, strip pages with their triangles and arrow keys, set
 capturing, zoom keys and wheel, middle-button panning, drawing while zoomed, strip sizes
 and their fallback, `F6` / `Esc` / `Home` / `End`, the focus frame colour as actually
 painted, the toolbar icons and tooltips, Copy text: the image handed to Tesseract, the
-disabled button without it, errors, and with a real Tesseract the recognised text, timeout and
-Quit; these are skipped where Tesseract is not installed), the settings dialog (validation, changing shortcuts with fallback when one is taken,
+bundled version in the log, the disabled button without language data, errors of the
+recognition process, and with the bundled Tesseract the recognised text, timeout and Quit), the settings dialog (validation, changing shortcuts with fallback when one is taken,
 keeping unknown settings keys, broken files), releasing hotkeys on all three platforms, and
 the autostart entries of all three platforms (written into a temporary folder or a fake
 registry). Real captures, the tray icon, real hotkeys, the real window lists, real click

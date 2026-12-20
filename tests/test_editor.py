@@ -1,8 +1,7 @@
-"""Editor on the offscreen platform (F-17, F-20 to F-28, F-32 to F-36, F-60 to F-70)."""
+"""Editor on the offscreen platform (F-17, F-20 to F-28, F-32 to F-36, F-60 to F-71)."""
 import html
 import json
 import math
-import shutil
 import sys
 from pathlib import Path
 
@@ -10,6 +9,7 @@ import pytest
 from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from screenshot import editor as editor_module
+from screenshot import ocr
 from screenshot.core import PALETTE, SIZES, default_settings
 from screenshot.editor import (Editor, Number, Shape, Text, edited_path, latest_captures, pixelate, source_path,
                                step_images, write_image)
@@ -1245,9 +1245,8 @@ def test_every_toolbar_button_has_an_icon_and_a_tooltip_with_its_key(ed):
     assert any(normal.pixelColor(x, y).rgb() == text.rgb() for x in range(24) for y in range(24))  # theme colour
 
 
-# --- copy text (F-70) --------------------------------------------------------------------------
+# --- copy text (F-70, F-71: bundled Tesseract) -------------------------------------------------
 
-needs_tesseract = pytest.mark.skipif(shutil.which("tesseract") is None, reason="Tesseract is not installed")
 LINES = ("Größe der Datei überschreitet das Limit", "Click Save to keep your changes")
 
 
@@ -1270,11 +1269,11 @@ def text_capture(path, lines=LINES):
 
 @pytest.fixture
 def ed_with(qapp, tmp_path, monkeypatch):
-    """An editor whose Tesseract check found `exe` with `langs`."""
+    """An editor whose Tesseract check returned `version` (None: not available)."""
     made = []
 
-    def make(exe, langs):
-        monkeypatch.setattr(editor_module, "tesseract", lambda: (exe, langs))
+    def make(version):
+        monkeypatch.setattr(editor_module, "tesseract", lambda: version)
         made.append(Editor(default_settings(), tmp_path / "settings.json", tmp_path / "out"))
         return made[-1]
     yield make
@@ -1299,7 +1298,7 @@ def recognise(e):
     png = Path(e.ocr[1])
     assert png.exists() and e.statusBar().currentMessage() == "Recognising text…"
     wait_done(e)
-    assert not png.exists() and e.ocr_action.isEnabled()
+    assert not png.exists() and not Path(f"{png}.txt").exists() and e.ocr_action.isEnabled()
     return png
 
 
@@ -1308,14 +1307,25 @@ def test_ocr_text_removes_empty_lines_only_at_the_start_and_the_end():
     assert editor_module.ocr_text(" \n\f") == ""
 
 
-def test_without_tesseract_copy_text_is_disabled(qapp, tmp_path, monkeypatch, ed_with, caplog):
-    monkeypatch.setattr(editor_module.shutil, "which", lambda *a, **k: None)
-    assert editor_module.tesseract() == (None, []) and "Tesseract not found" in caplog.text
-    e = ed_with(None, [])
+def test_the_bundled_tesseract_is_logged_and_without_its_languages_copy_text_is_disabled(
+        qapp, tmp_path, monkeypatch, ed_with, caplog):
+    caplog.set_level("INFO", "screenshot")
+    assert editor_module.tesseract().startswith("5.")
+    assert f"(bundled), deu+eng from {ocr.TESSDATA}" in caplog.text
+    monkeypatch.setattr(ocr, "TESSDATA", tmp_path)  # a broken package: no language files
+    assert editor_module.tesseract() is None
+    assert "cannot be loaded" in caplog.text and "deu, eng.traineddata missing" in caplog.text
+    e = ed_with(None)
     e.open_capture(text_capture(tmp_path / "out" / "2026-12-20_10-00-00_region.png"), None)
-    assert not e.ocr_action.isEnabled() and e.ocr_action.toolTip().startswith("Tesseract is not installed")
+    assert not e.ocr_action.isEnabled() and e.ocr_action.toolTip().startswith("Text recognition is not available")
     e.copy_text()  # as the key would; nothing starts
     assert e.ocr is None
+
+
+def test_the_recognition_process_hands_over_the_error_in_its_result_file(tmp_path):
+    result = tmp_path / "missing.png.txt"
+    assert ocr.recognise(str(tmp_path / "missing.png"), str(result)) == 1
+    assert "cannot read" in result.read_text(encoding="utf-8")
 
 
 def test_tesseract_reads_the_capture_without_annotations_cut_to_the_crop(ed, tmp_path):
@@ -1333,18 +1343,19 @@ def test_tesseract_reads_the_capture_without_annotations_cut_to_the_crop(ed, tmp
                for x in range(0, 200, 3) for y in range(0, 100, 3))
 
 
-def test_a_failing_tesseract_is_reported_with_its_stderr(ed_with, tmp_path, caplog):
-    e = ed_with(sys.executable, ["deu", "eng"])  # Python fails on the PNG it is handed as a script
+def test_a_failing_recognition_is_reported_with_its_stderr(ed_with, tmp_path, monkeypatch, caplog):
+    e = ed_with("5")
     e.open_capture(text_capture(tmp_path / "c.png"), None)
+    monkeypatch.setattr(ocr, "command", lambda png, txt: (sys.executable, [png]))  # Python fails on the PNG as a script
     recognise(e)
     assert e.statusBar().currentMessage() == "Text recognition failed, details in the log"
     assert "exit code 1" in caplog.text and "Error" in caplog.text  # Python's error from stderr
-    e.tesseract = str(tmp_path / "missing" / "tesseract")
+    monkeypatch.setattr(ocr, "command", lambda png, txt: (str(tmp_path / "missing" / "screenshot"), []))
     e.ocr_action.trigger()  # not recognise(): Windows reports the failed start before trigger returns
     wait_done(e)
-    assert e.statusBar().currentMessage().startswith("Could not start Tesseract") and e.ocr_action.isEnabled()
+    assert e.statusBar().currentMessage().startswith("Could not start the text recognition") and e.ocr_action.isEnabled()
 
-@needs_tesseract
+
 def test_copy_text_copies_the_text_of_the_image_also_when_the_image_changes(ed, tmp_path, caplog):
     caplog.set_level("INFO", "screenshot")
     ed.open_capture(text_capture(tmp_path / "c.png"), None)
@@ -1357,21 +1368,14 @@ def test_copy_text_copies_the_text_of_the_image_also_when_the_image_changes(ed, 
     assert f"{len(text)} characters of recognised text copied" in caplog.text
 
 
-@needs_tesseract
-def test_no_text_leaves_the_clipboard_and_a_missing_language_is_named(ed_with, tmp_path):
-    e = ed_with(shutil.which("tesseract"), ["eng"])
-    e.open_capture(make_image(tmp_path / "blank.png"), None)
+def test_no_text_leaves_the_clipboard(ed, tmp_path):
+    ed.open_capture(make_image(tmp_path / "blank.png"), None)
     QtGui.QGuiApplication.clipboard().setText("keep")
-    recognise(e)
+    recognise(ed)
     assert QtGui.QGuiApplication.clipboard().text() == "keep"
-    assert e.statusBar().currentMessage() == "No text found in the image (German is not installed for Tesseract)"
-    e.open_capture(text_capture(tmp_path / "c.png", ["Click Save to keep your changes"]), None)
-    recognise(e)
-    assert "Click Save" in QtGui.QGuiApplication.clipboard().text()
-    assert e.statusBar().currentMessage().endswith("characters (German is not installed for Tesseract)")
+    assert ed.statusBar().currentMessage() == "No text found in the image"
 
 
-@needs_tesseract
 def test_a_slow_recognition_is_aborted_and_quit_kills_a_running_one(ed, tmp_path, monkeypatch):
     ed.open_capture(text_capture(tmp_path / "c.png"), None)
     monkeypatch.setattr(editor_module, "OCR_TIMEOUT", 1)

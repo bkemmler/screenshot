@@ -1,4 +1,5 @@
-"""Smoke test of the PyInstaller build: the frozen app starts and logs its version.
+"""Smoke test of the PyInstaller build: the frozen app starts and logs its version, and its
+bundled Tesseract recognises German and English text (F-71: no release without).
 
 Not collected by a plain `pytest` (file name); run after building:
     uv run pyinstaller --noconfirm screenshot.spec
@@ -41,6 +42,28 @@ def test_frozen_app_starts(tmp_path):
     assert f"screenshot {VERSION} starting" in text, text
     assert "frozen True" in text, text
     assert "capture folder" in text, text  # the App with tray and hotkey module came up
+
+
+def test_frozen_app_recognises_german_and_english_text(qapp, tmp_path):
+    # F-71: the bundled Tesseract and its language data work in the package, as the editor calls them
+    from PySide6 import QtGui
+    img = QtGui.QImage(520, 100, QtGui.QImage.Format.Format_RGB32)
+    img.fill(QtGui.QColor("white"))
+    p = QtGui.QPainter(img)
+    font = p.font()
+    font.setPixelSize(32)
+    p.setFont(font)
+    p.setPen(QtGui.QColor("black"))
+    p.drawText(10, 40, "Größe der Straße")
+    p.drawText(10, 85, "Hello world")
+    p.end()
+    png, txt = tmp_path / "ocr.png", tmp_path / "ocr.png.txt"
+    assert img.save(str(png))
+    done = subprocess.run([str(EXE), "--ocr", str(png), str(txt)], timeout=120)
+    text = txt.read_text(encoding="utf-8")
+    print(text)
+    assert done.returncode == 0, text
+    assert "Größe der Straße" in text and "Hello world" in text, text
 
 
 def test_frozen_app_has_the_pynput_backend():

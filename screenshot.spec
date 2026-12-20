@@ -8,7 +8,9 @@ version = open("VERSION", encoding="utf-8").read().strip()
 # pynput picks its backend with importlib at import time. The contrib hook has to import pynput
 # to find it, which fails on Linux without a display (CI), so name the backends explicitly.
 pynput_backend = {"win32": "win32", "darwin": "darwin"}.get(sys.platform, "xorg")
-a = Analysis(["screenshot/__main__.py"], pathex=["."], datas=[("VERSION", ".")],
+# F-71: the language data next to screenshot/ocr.py, where ocr.TESSDATA looks for it
+a = Analysis(["screenshot/__main__.py"], pathex=["."],
+             datas=[("VERSION", "."), ("THIRD-PARTY-NOTICES.txt", "."), ("screenshot/tessdata", "screenshot/tessdata")],
              hiddenimports=[f"pynput.{part}._{pynput_backend}" for part in ("keyboard", "mouse")])
 # English-only UI without a QTranslator: Qt's translation files (~7 MB) are never loaded
 a.datas = [d for d in a.datas if "translations" not in Path(d[0]).parts]

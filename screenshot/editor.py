@@ -7,12 +7,12 @@ import html
 import math
 import os
 import re
-import shutil
 import tempfile
 from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from . import ocr
 from .core import LABELS, PALETTE, SIZES, THUMBS, log, store_editor_settings
 
 Qt = QtCore.Qt
@@ -23,7 +23,6 @@ STRIP_SIZE = 20  # captures per page of the strip (F-26, F-69)
 LABEL_H = 48     # strip height above the thumbnail: label and margins
 ZOOM_STEP = 1.25  # F-61: one key press or wheel notch
 MAX_ZOOM = 8.0
-OCR_LANGS = {"deu": "German", "eng": "English"}  # F-70: always both, no setting
 OCR_TIMEOUT = 30000  # ms
 CAPTURE_NAME = re.compile(r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_((region|window|fullscreen)(_\d+)?\.png|steps(_\d+)?)")
 TOOLS = [("select", "Select", "V"), ("frame", "Frame", "R"), ("arrow", "Arrow", "A"), ("text", "Text", "T"),
@@ -190,25 +189,15 @@ def pixelate(image, rect, block=BLOCK):
 
 
 def tesseract():
-    """F-70: the Tesseract program and those of its languages that are in OCR_LANGS; (None, [])
-    without it. The editor calls this once; tests replace it."""
-    # Homebrew's folders: an app started from the macOS Finder does not have them on its search path
-    exe = shutil.which("tesseract", path=os.pathsep.join([os.environ.get("PATH", os.defpath), "/opt/homebrew/bin", "/usr/local/bin"]))
-    if exe is None:
-        log.warning("editor: Tesseract not found on the search path, Copy text is disabled")
-        return None, []
-    proc = QtCore.QProcess()
-    proc.setProcessChannelMode(QtCore.QProcess.ProcessChannelMode.MergedChannels)  # older versions list on stderr
-    proc.start(exe, ["--list-langs"])
-    if not proc.waitForFinished(10000):
-        log.error("editor: %s --list-langs failed: %s; Copy text is disabled", exe, proc.errorString())
-        proc.kill()
-        proc.waitForFinished(1000)
-        return None, []
-    listed = bytes(proc.readAll()).decode("utf-8", "replace").split()
-    langs = [lang for lang in OCR_LANGS if lang in listed]
-    log.info("editor: Tesseract %s with %s", exe, "+".join(langs) or "neither deu nor eng, Copy text is disabled")
-    return (exe if langs else None), langs
+    """F-71: the version of the bundled Tesseract, or None if it cannot be loaded (logged).
+    The editor calls this once; tests replace it."""
+    try:
+        found = ocr.version()
+    except Exception:
+        log.exception("editor: the bundled Tesseract cannot be loaded, Copy text is disabled")
+        return None
+    log.info("editor: Tesseract %s (bundled), %s from %s", found, ocr.LANGS, ocr.TESSDATA)
+    return found
 
 
 def ocr_text(raw):
@@ -615,8 +604,8 @@ class Editor(QtWidgets.QMainWindow):
         self.zoom = None      # F-61: scale of the view; None while the image is fitted
         self.strip_wheel = 0  # Ctrl+wheel over the strip not yet turned into a size step (F-62)
         self.view = View(self)
-        self.tesseract, self.ocr_langs = tesseract()  # F-70: checked once
-        self.ocr = None       # running recognition: (QProcess, temporary PNG)
+        self.tesseract = tesseract()  # F-71: checked once
+        self.ocr = None       # running recognition: (QProcess, temporary PNG); the result goes to PNG.txt
 
         bar = self.addToolBar("Tools")
         bar.setMovable(False)
@@ -655,7 +644,7 @@ class Editor(QtWidgets.QMainWindow):
         bar.addSeparator()
         self.add_action(bar, "Copy", self.copy, QtGui.QKeySequence.StandardKey.Copy)
         self.ocr_action = self.add_action(bar, "Copy text", self.copy_text, QtGui.QKeySequence("Ctrl+T"),
-                                          None if self.tesseract else "Tesseract is not installed")
+                                          None if self.tesseract else "Text recognition is not available, details in the log")
         self.ocr_action.setEnabled(self.tesseract is not None)
         self.save_action = self.add_action(bar, "Save", self.save_clicked, QtGui.QKeySequence.StandardKey.Save)
         self.save_action.setEnabled(False)
@@ -1339,14 +1328,15 @@ class Editor(QtWidgets.QMainWindow):
         self.ocr = (proc, name)
         proc.finished.connect(lambda: self.ocr_done(proc))
         proc.errorOccurred.connect(lambda err: err == QtCore.QProcess.ProcessError.FailedToStart and self.ocr_done(
-            proc, f"Could not start Tesseract: {proc.errorString()}"))
+            proc, f"Could not start the text recognition: {proc.errorString()}"))
         QtCore.QTimer.singleShot(OCR_TIMEOUT, proc, lambda: self.ocr_done(
             proc, f"Text recognition took longer than {OCR_TIMEOUT // 1000} seconds and was aborted"))
         self.ocr_action.setEnabled(False)
         self.statusBar().showMessage("Recognising text…")
-        args = [name, "stdout", "-l", "+".join(self.ocr_langs)]
-        log.info("editor: text recognition started: %s %s", self.tesseract, " ".join(args))
-        proc.start(self.tesseract, args)
+        exe, args = ocr.command(name, name + ".txt")
+        proc.setWorkingDirectory(str(Path(ocr.__file__).resolve().parent.parent))  # from source: -m screenshot
+        log.info("editor: text recognition started: %s %s", exe, " ".join(args))
+        proc.start(exe, args)
 
     def ocr_done(self, proc, failure=None):
         """F-70: the recognition `proc` ended, or is aborted with the message `failure`."""
@@ -1355,31 +1345,37 @@ class Editor(QtWidgets.QMainWindow):
         name, self.ocr = self.ocr[1], None
         if failure and proc.state() != QtCore.QProcess.ProcessState.NotRunning:
             proc.kill()
-            proc.waitForFinished(2000)  # Windows cannot delete the image while Tesseract has it open
+            proc.waitForFinished(2000)  # Windows cannot delete the files while the process has them open
+        result = Path(name + ".txt")
         try:
-            Path(name).unlink(missing_ok=True)
+            out = result.read_text(encoding="utf-8", errors="replace") if result.exists() else ""
         except OSError:
-            log.exception("editor: could not delete %s", name)
+            log.exception("editor: could not read %s", result)
+            out = ""
+        for path in (Path(name), result):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                log.exception("editor: could not delete %s", path)
         proc.deleteLater()
         self.ocr_action.setEnabled(True)
-        err = bytes(proc.readAllStandardError()).decode("utf-8", "replace")
         if failure is None and (proc.exitStatus() != QtCore.QProcess.ExitStatus.NormalExit or proc.exitCode()):
             failure = "Text recognition failed, details in the log"
-            log.error("editor: tesseract ended with exit code %d (%s), stderr:\n%s", proc.exitCode(), proc.exitStatus().name, err)
+            err = bytes(proc.readAllStandardError()).decode("utf-8", "replace")
+            log.error("editor: text recognition ended with exit code %d (%s):\n%s%s", proc.exitCode(),
+                      proc.exitStatus().name, out, err)
         if failure:
             log.error("editor: %s", failure)
             self.statusBar().showMessage(failure, 5000)
             return
-        text = ocr_text(bytes(proc.readAllStandardOutput()).decode("utf-8", "replace"))
-        missing = " and ".join(OCR_LANGS[lang] for lang in OCR_LANGS if lang not in self.ocr_langs)
-        note = f" ({missing} is not installed for Tesseract)" if missing else ""
+        text = ocr_text(out)
         if not text:
             log.info("editor: text recognition found no text")
-            self.statusBar().showMessage(f"No text found in the image{note}", 5000)
+            self.statusBar().showMessage("No text found in the image", 5000)
             return
         QtGui.QGuiApplication.clipboard().setText(text)
         log.info("editor: %d characters of recognised text copied to the clipboard", len(text))
-        self.statusBar().showMessage(f"Copied {len(text)} characters{note}", 5000)
+        self.statusBar().showMessage(f"Copied {len(text)} characters", 5000)
 
     def stop_ocr(self):
         """F-70: on Quit a running recognition is killed and its temporary image deleted."""

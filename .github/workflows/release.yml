@@ -80,7 +80,7 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN: 1
           SCREENSHOT_EXE: ${{ github.workspace }}/${{ env.ZIP_NAME }}
         run: |
-          uv run pytest -q -s tests/frozen_check.py -k starts
+          uv run pytest -q -s tests/frozen_check.py -k 'starts or recognises'
           pkill -x screenshot || true  # the kill in the test hits the runtime, maybe not the extracted app
       - name: Zip (macOS)
         if: runner.os == 'macOS'
