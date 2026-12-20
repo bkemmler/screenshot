@@ -1,10 +1,10 @@
 # screenshot
 
 Snagit-like capture tool for Linux (X11), macOS and Windows.
-**Version 1.5.0:** tray icon, reserved global hotkeys, region, window and fullscreen
+**Version 1.6.0:** tray icon, reserved global hotkeys, region, window and fullscreen
 capture, step recording (Steps), automatic saving, the editor (open it any time, zoom,
 resizable strip with pages, keyboard navigation, copy the text of an image with the bundled
-Tesseract),
+Tesseract, delete captures to the trash from the strip),
 a settings dialog, optional autostart and a log
 file, built for all three platforms by GitHub Actions.
 
@@ -131,7 +131,8 @@ YYYY-MM-DD_HH-MM-SS_steps/001.png, 002.png, ...
 A second capture within the same second gets `_2`, `_3`, ...; no file is ever overwritten
 or deleted. Exceptions: the editor's own `_edited.png` (see [Editor](#editor)), and
 **Cancel** in the Steps control window, which deletes that recording's own folder (see
-[Steps](#steps)).
+[Steps](#steps)), and `Delete` in the editor's strip, which moves a capture to the trash
+(see [Editor](#editor)).
 The unchanged image is also put on the clipboard and opened in the editor. The mouse
 pointer is not part of the image.
 
@@ -237,6 +238,7 @@ The help window lists the same lines as this table (it is built from one list in
 | `Down`, `F6` | In the image: focus to the strip |
 | `Left` / `Right`, `Home` / `End` | In the strip: move the mark |
 | `Enter`, `Space` | In the strip: open the marked capture (a Steps recording at its first image); the focus stays in the strip |
+| `Delete`, `Backspace` | In the strip: move the marked capture to the trash (see **Deleting** below) |
 | `Enter`, `Space` | In the strip, on a triangle: show the newer / older captures (a click does the same; see **Strip** below) |
 | `Left` / `Right` | In the strip, on the left / right triangle: show the newer / older captures (see **Strip** below) |
 | `Up`, `F6` | In the strip: focus to the image |
@@ -307,6 +309,15 @@ a Steps recording counts as one entry; the last page holds the rest). Click one 
 With the strip focused (click it, `Down`, `Tab` or `F6` to it), the arrow keys, `Home` and
 `End` move the mark and `Enter` or `Space` opens the marked entry (a Steps recording at its
 first image); the focus stays in the strip. `Up` or `F6` returns to the image.
+
+**Deleting:** with the strip focused, `Delete` or `Backspace` moves the marked capture to the
+system trash at once, without asking; its `_edited.png` goes with it, a Steps recording goes
+as its whole folder. Restore it from the trash if that was a mistake. The status bar says
+"Moved to the trash: <name>". The mark moves to the next older capture (at the end of the
+list to the newer one) and the focus stays in the strip. If the deleted capture was the one
+shown, the editor opens the newly marked one; its unsaved annotations are dropped. With the
+focus in the image, both keys delete only the selected annotations. Where the drive has no
+trash (some network drives and USB sticks), nothing is deleted and a message says so.
 
 If there are older captures, the last entry of the strip is a triangle pointing right
 ("Older captures"); from the second page on, the first entry is a triangle pointing left

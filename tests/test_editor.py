@@ -1,9 +1,10 @@
-"""Editor on the offscreen platform (F-17, F-20 to F-28, F-32 to F-36, F-60 to F-71)."""
+"""Editor on the offscreen platform (F-17, F-20 to F-28, F-32 to F-36, F-60 to F-72)."""
 import html
 import json
 import math
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PySide6 import QtCore, QtGui, QtTest, QtWidgets
@@ -146,6 +147,73 @@ def test_a_click_in_the_strip_opens_once_and_takes_the_focus(ed, tmp_path, monke
     vp = ed.strip.viewport()
     QtTest.QTest.mouseClick(vp, Qt.MouseButton.LeftButton, pos=ed.strip.visualItemRect(ed.strip.item(2)).center())
     assert opened == [older] and ed.entry == older and ed.strip.hasFocus()
+
+
+@pytest.fixture
+def trash(monkeypatch, tmp_path):
+    """F-72: a stand-in for the system trash; set `trash.works = False` for a drive without one."""
+    bin_ = SimpleNamespace(works=True, path=tmp_path / "trash")
+    bin_.path.mkdir()
+
+    def move(path):
+        if not bin_.works:
+            return "No trash on this drive"
+        path.rename(bin_.path / path.name)
+    monkeypatch.setattr(editor_module, "move_to_trash", move)
+    return bin_
+
+
+def test_delete_in_the_strip_moves_the_marked_capture_to_the_trash(ed, tmp_path, monkeypatch, trash):
+    older, folder, newest, opened = strip_with_three(ed, tmp_path, monkeypatch)
+    make_image(edited_path(older))
+    ed.strip.setFocus()
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Right)
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Delete)  # the Steps recording, not shown: as its folder
+    assert not folder.exists() and (trash.path / folder.name / "002.png").exists()
+    assert ed.entry == newest and opened == [] and ed.strip.hasFocus()
+    assert ed.strip.count() == 2 and ed.strip.currentItem().toolTip() == older.name  # the next older one
+    assert ed.statusBar().currentMessage() == f"Moved to the trash: {folder.name}"
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Backspace)  # the oldest, with its edited version
+    assert sorted(p.name for p in trash.path.iterdir()) == sorted([folder.name, older.name, edited_path(older).name])
+    assert ed.strip.count() == 1 and ed.strip.currentItem().toolTip() == newest.name  # at the end: the newer one
+    assert ed.problems == []
+
+
+def test_deleting_the_capture_shown_opens_the_next_and_drops_its_annotations(ed, tmp_path, monkeypatch, trash):
+    older, folder, newest, opened = strip_with_three(ed, tmp_path, monkeypatch)
+    shape = add_shape(ed, "frame", 10, 10, 50, 50)
+    shape.setSelected(True)
+    ed.strip.setFocus()
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Delete)
+    assert not newest.exists() and not edited_path(newest).exists() and not edited_path(trash.path / newest.name).exists()
+    assert ed.entry == folder and opened == [folder] and ed.strip.hasFocus() and ed.strip.currentRow() == 0
+    assert ed.stack.isClean() and annotations(ed) == []
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Delete)
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Delete)
+    assert ed.entry is None and ed.background is None and ed.strip.count() == 0  # the last one: no image
+    assert ed.problems == [] and len(list(trash.path.iterdir())) == 3
+
+
+def test_move_to_trash_reports_the_error(tmp_path):
+    assert editor_module.move_to_trash(tmp_path / "missing.png")  # Qt's error text, nothing raised
+
+
+def test_delete_in_the_image_keeps_the_capture(ed, tmp_path, monkeypatch, trash):
+    _older, _folder, newest, _opened = strip_with_three(ed, tmp_path, monkeypatch)
+    add_shape(ed, "frame", 10, 10, 50, 50).setSelected(True)
+    ed.view.setFocus()
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Delete)
+    assert annotations(ed) == [] and newest.exists() and ed.strip.count() == 3
+
+
+def test_without_a_trash_nothing_is_deleted(ed, tmp_path, monkeypatch, trash, caplog):
+    older, _folder, newest, _opened = strip_with_three(ed, tmp_path, monkeypatch)
+    trash.works = False
+    ed.strip.setFocus()
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_End)
+    QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Delete)
+    assert older.exists() and ed.strip.count() == 3 and ed.entry == newest
+    assert len(ed.problems) == 1 and older.name in ed.problems[0] and "could not move" in caplog.text
 
 
 # --- pixelation (F-21) -------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-"""Editor window (F-05, F-17, F-20 to F-28, F-32 to F-36, F-60 to F-70).
+"""Editor window (F-05, F-17, F-20 to F-28, F-32 to F-36, F-60 to F-72).
 
 Scene coordinates are image pixels. The background is the capture; annotations are items on
 top of it. Nothing but the rendered image is ever written (no project format, F-34).
@@ -54,6 +54,7 @@ HELP_KEYS = [
     (("Down", "F6"), "In the image: focus to the strip"),
     (("Left", "Right", "Home", "End"), "In the strip: move the mark"),
     (("Return", "Space"), "In the strip: open the marked capture"),
+    ((SK.Delete, "Backspace"), "In the strip: move the marked capture to the trash"),
     (("Return", "Space"), "In the strip, on a triangle: show the newer / older captures"),
     (("Left", "Right"), "In the strip, on the left / right triangle: show the newer / older captures"),
     (("Up", "F6"), "In the strip: focus to the image"),
@@ -147,6 +148,13 @@ def source_path(path):
 def step_images(folder):
     """001.png, 002.png ... of a Steps folder, without the edited versions."""
     return sorted(p for p in folder.glob("*.png") if p.stem.isdigit())
+
+
+def move_to_trash(path):
+    """F-72: move a file or folder to the system trash; None, or Qt's error text (e.g. no trash
+    on a network drive or USB stick)."""
+    f = QtCore.QFile(str(path))
+    return None if f.moveToTrash() else f.errorString()
 
 
 def latest_captures(folder, n=STRIP_SIZE):
@@ -1045,6 +1053,41 @@ class Editor(QtWidgets.QMainWindow):
             bar.setValue(bar.minimum() if start else bar.maximum())
         log.info("editor: strip page %d of %d", self.strip_page + 1, max(1, math.ceil(len(self.captures) / STRIP_SIZE)))
 
+    def trash(self):
+        """F-72: move the capture marked in the strip to the system trash, a capture with its
+        edited version, a Steps recording as its folder. Then the mark is on the next older entry
+        (the newer one at the end); if the deleted entry was shown, that one opens instead,
+        without saving its annotations."""
+        item = self.strip.currentItem()
+        data = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+        if not isinstance(data, str):
+            return  # no mark, or a triangle (F-69)
+        path = Path(data)
+        edited = edited_path(path)
+        for p in [path, *([edited] if path.is_file() and edited.exists() else [])]:
+            err = move_to_trash(p)
+            if err is not None:
+                log.error("editor: could not move %s to the trash: %s", p, err)
+                self.problem.emit(f"Could not move {p.name} to the trash: {err}\n\nDetails in the log.")
+                if p == path:
+                    return  # nothing was deleted
+                break
+            log.info("editor: moved %s to the trash", p)
+        i = self.captures.index(path) if path in self.captures else 0
+        rest = [c for c in self.captures if c != path]
+        target = rest[min(i, len(rest) - 1)] if rest else None
+        if path == self.entry:
+            self.show_empty()  # discards the annotations instead of saving them next to the deleted file
+            if target is not None:
+                self.open_entry(target)  # keeps the focus in the strip
+        else:
+            self.strip_page = rest.index(target) // STRIP_SIZE if target is not None else 0
+            self.refresh_strip()
+            for r in range(self.strip.count()):
+                if self.strip.item(r).data(Qt.ItemDataRole.UserRole) == str(target):
+                    self.strip.setCurrentRow(r)
+        self.statusBar().showMessage(f"Moved to the trash: {path.name}", 5000)
+
     def fit_strip(self):
         """F-62: the remembered size, or the largest smaller one that keeps the strip at most
         half the window height; the smallest if none does. The remembered size stays the wish."""
@@ -1073,6 +1116,13 @@ class Editor(QtWidgets.QMainWindow):
         if obj is self.help and (e.type() == QtCore.QEvent.Type.MouseButtonPress or (
                 e.type() == QtCore.QEvent.Type.KeyPress and e.key() in (Qt.Key.Key_F1, Qt.Key.Key_Escape))):
             self.help.close()  # F-65
+            return True
+        if (obj is self.strip and e.type() in (QtCore.QEvent.Type.ShortcutOverride, QtCore.QEvent.Type.KeyPress)
+                and e.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace)
+                and not e.modifiers() & ~Qt.KeyboardModifier.KeypadModifier):
+            e.accept()  # F-72: an accepted override keeps the key from the toolbar's Delete (annotations)
+            if e.type() == QtCore.QEvent.Type.KeyPress:
+                self.trash()
             return True
         if (obj is self.strip.viewport() and e.type() == QtCore.QEvent.Type.Wheel
                 and e.modifiers() & Qt.KeyboardModifier.ControlModifier):
