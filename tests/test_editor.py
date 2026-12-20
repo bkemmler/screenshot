@@ -1340,9 +1340,9 @@ def test_a_failing_tesseract_is_reported_with_its_stderr(ed_with, tmp_path, capl
     assert e.statusBar().currentMessage() == "Text recognition failed, details in the log"
     assert "exit code 1" in caplog.text and "Error" in caplog.text  # Python's error from stderr
     e.tesseract = str(tmp_path / "missing" / "tesseract")
-    recognise(e)
-    assert e.statusBar().currentMessage().startswith("Could not start Tesseract")
-
+    e.ocr_action.trigger()  # not recognise(): Windows reports the failed start before trigger returns
+    wait_done(e)
+    assert e.statusBar().currentMessage().startswith("Could not start Tesseract") and e.ocr_action.isEnabled()
 
 @needs_tesseract
 def test_copy_text_copies_the_text_of_the_image_also_when_the_image_changes(ed, tmp_path, caplog):
