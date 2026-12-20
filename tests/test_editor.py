@@ -1329,6 +1329,23 @@ def test_the_recognition_process_hands_over_the_error_in_its_result_file(tmp_pat
     assert "cannot read" in result.read_text(encoding="utf-8")
 
 
+def test_the_recognition_process_reads_german_and_english(qapp, tmp_path):
+    png, result = text_capture(tmp_path / "c.png"), tmp_path / "c.png.txt"
+    assert ocr.recognise(str(png), str(result)) == 0
+    text = result.read_text(encoding="utf-8")
+    if "Größe der Datei" in text and "Click Save" in text:
+        return
+    import tesserocr  # what Tesseract reads from the file itself, to tell the pixel hand-over from Tesseract
+    img = QtGui.QImage(str(png)).convertToFormat(QtGui.QImage.Format.Format_RGB888)
+    buf = bytes(img.constBits())
+    with tesserocr.PyTessBaseAPI(path=str(ocr.TESSDATA), lang=ocr.LANGS) as api:
+        api.SetImageFile(str(png))
+        own = api.GetUTF8Text()
+    pytest.fail(f"recognise: {text!r}; Tesseract from the file: {own!r}; image {img.width()}x{img.height()}, "
+                f"{img.bytesPerLine()} bytes per line, buffer {len(buf)} bytes, {buf.count(0)} black, "
+                f"{img.dotsPerMeterX()} dots per metre")
+
+
 def test_tesseract_reads_the_capture_without_annotations_cut_to_the_crop(ed, tmp_path):
     img = QtGui.QImage(200, 120, QtGui.QImage.Format.Format_RGB32)
     img.fill(QtGui.QColor("white"))
