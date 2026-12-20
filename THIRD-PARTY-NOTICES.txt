@@ -26,6 +26,17 @@ bring their own builds of the same libraries.
 
 This software is based in part on the work of the Independent JPEG Group.
 
+screenshot itself is licensed under the GNU General Public License version 3 or later; the
+text is in LICENSE, next to this file. Its source code is at
+https://github.com/bkemmler/screenshot, each release with the source of exactly that version.
+
+jbigkit (libjbig, in the Linux package only) is licensed under the GNU General Public License
+version 2 or later; the text is in LICENSE-GPL-2.0.txt, next to this file. Written offer: for
+at least three years after we last distribute a package of screenshot that contains it, we
+give anyone who asks the complete corresponding source code of that jbigkit library, as built
+into the tesserocr 2.13.0 package, for no more than the cost of providing it. Ask through the
+issue tracker at https://github.com/bkemmler/screenshot/issues.
+
 
 tesserocr - MIT License
 -----------------------

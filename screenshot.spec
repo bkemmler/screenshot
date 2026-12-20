@@ -10,7 +10,7 @@ version = open("VERSION", encoding="utf-8").read().strip()
 pynput_backend = {"win32": "win32", "darwin": "darwin"}.get(sys.platform, "xorg")
 # F-71: the language data next to screenshot/ocr.py, where ocr.TESSDATA looks for it
 a = Analysis(["screenshot/__main__.py"], pathex=["."],
-             datas=[("VERSION", "."), ("THIRD-PARTY-NOTICES.txt", "."), ("screenshot/tessdata", "screenshot/tessdata")],
+             datas=[("VERSION", "."), ("THIRD-PARTY-NOTICES.txt", "."), ("LICENSE", "."), ("LICENSE-GPL-2.0.txt", "."), ("screenshot/tessdata", "screenshot/tessdata")],
              hiddenimports=[f"pynput.{part}._{pynput_backend}" for part in ("keyboard", "mouse")])
 # English-only UI without a QTranslator: Qt's translation files (~7 MB) are never loaded
 a.datas = [d for d in a.datas if "translations" not in Path(d[0]).parts]

@@ -299,7 +299,8 @@ not available, details in the log" and the log has the error. Errors of a recogn
 shown in the status bar and logged in full.
 
 The licences of Tesseract, its libraries and the language data are in
-`THIRD-PARTY-NOTICES.txt` (in the packages under `_internal/`, macOS inside the `.app`).
+`THIRD-PARTY-NOTICES.txt` (in the packages under `_internal/`, macOS inside the `.app`), see
+also [License](#license).
 
 **Strip:** below the image the captures of the capture folder in pages of 20 (newest first;
 a Steps recording counts as one entry; the last page holds the rest). Click one to open it.
@@ -572,3 +573,11 @@ listening and a real login with autostart are checked by hand.
 
 `prototype.py` is the throwaway feasibility prototype (see `Machbarkeit.md`). It is kept for
 reference only and is not part of the app.
+
+## License
+
+screenshot is free software under the GNU General Public License, version 3 or later
+(`LICENSE`). It is GPL because the Linux package bundles jbigkit (GPL-2.0-or-later, text in
+`LICENSE-GPL-2.0.txt`) with Tesseract. The packages contain both licence texts and
+`THIRD-PARTY-NOTICES.txt` next to the program files, including the written offer for the
+jbigkit source. Whoever passes a package on must pass these files on with it.

@@ -66,6 +66,13 @@ def test_frozen_app_recognises_german_and_english_text(qapp, tmp_path):
     assert "Größe der Straße" in text and "Hello world" in text, text
 
 
+def test_frozen_app_has_the_licence_files():
+    # O-8: GPL-3 for screenshot, GPL-2 and the source offer for the bundled jbigkit
+    data = EXE.parent.parent / "Resources" if sys.platform == "darwin" else EXE.parent / "_internal"
+    for name in ("LICENSE", "LICENSE-GPL-2.0.txt", "THIRD-PARTY-NOTICES.txt"):
+        assert (data / name).is_file(), data / name
+
+
 def test_frozen_app_has_the_pynput_backend():
     # Steps imports pynput only when a recording starts, so the start test above cannot see it
     from PyInstaller.archive.readers import pkg_archive_contents
