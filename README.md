@@ -216,7 +216,8 @@ Scrolling captures content that is taller than its window, e.g. a long web page 
 3. It stops by itself when the content no longer moves (the end) or at 20,000 pixels height.
    Press `Esc`, `Ctrl+Alt+L` or move the mouse by more than 100 pixels to stop earlier; what
    was captured so far is kept. Smaller moves, e.g. the hand settling after the drag, are
-   ignored. Do not click: the click would reach the application.
+   ignored; in the first second any move just puts the pointer back into the middle (a finger
+   lifted from a touchpad). Do not click: the click would reach the application.
 4. The pointer returns where it was. One image `YYYY-MM-DD_HH-MM-SS_scroll.png` is saved,
    put on the clipboard and opened in the editor; no single images are kept.
 

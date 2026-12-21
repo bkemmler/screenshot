@@ -38,6 +38,9 @@ SCROLL_MIN_HEIGHT = 50  # logical pixels; lower regions are refused
 # moving the mouse further than this (logical pixels) stops the capture; 20 was too little: the
 # hand still settling after the drag moved the pointer 30-70 pixels in the first half second
 SCROLL_MOVE_STOP = 100
+# seconds after the start in which a move puts the pointer back instead of stopping: lifting a
+# finger from a touchpad after the drag moved it 100-330 pixels (Linux laptop, 2026-12-21)
+SCROLL_GRACE_S = 1.0
 HOTKEY_HELP = ("Modifiers joined with +, then one key, e.g. Ctrl+Alt+R.\nModifiers: Ctrl, Alt, Shift, Super"
                " (macOS also Cmd, Option).\nKeys: a letter or digit, F1 to F12, Space.")
 
@@ -545,6 +548,7 @@ class ScrollRecorder(QtCore.QObject):
         # compare later moves with where Qt reports the pointer now: on X11 with several screens it
         # reported another spot than the one set, and every capture stopped as "mouse moved"
         self.anchor = QtGui.QCursor.pos()
+        self.grace_until = time.monotonic() + SCROLL_GRACE_S
         log.info("scroll: pointer reported at %d,%d (set to %d,%d)",
                  self.anchor.x(), self.anchor.y(), self.centre.x(), self.centre.y())
         try:
@@ -571,7 +575,12 @@ class ScrollRecorder(QtCore.QObject):
         if self.finished:
             return
         pointer = QtGui.QCursor.pos()
-        if self.stop_reason is None and (pointer - self.anchor).manhattanLength() > SCROLL_MOVE_STOP:
+        if pointer != self.anchor and time.monotonic() < self.grace_until:
+            QtGui.QCursor.setPos(self.centre)  # the wheel must keep reaching the region
+            self.anchor = QtGui.QCursor.pos()
+            log.info("scroll: pointer moved to %d,%d right after the start, put back to %d,%d",
+                     pointer.x(), pointer.y(), self.anchor.x(), self.anchor.y())
+        elif self.stop_reason is None and (pointer - self.anchor).manhattanLength() > SCROLL_MOVE_STOP:
             self.stop(f"mouse moved from {self.anchor.x()},{self.anchor.y()} to {pointer.x()},{pointer.y()}")
         if self.stop_reason is not None:
             self.finish("")

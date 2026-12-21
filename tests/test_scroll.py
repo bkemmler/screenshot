@@ -183,6 +183,7 @@ def desk(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr(app_module.QtGui.QCursor, "setPos", staticmethod(lambda p: setattr(d, "pointer", p)))
     monkeypatch.setattr(app_module.ScrollRecorder, "grab", lambda self: d.grab())
     monkeypatch.setattr(app_module, "SCROLL_WAIT_MS", 5)
+    monkeypatch.setattr(app_module, "SCROLL_GRACE_S", 0)  # the grace test sets its own
     monkeypatch.setattr(app_module.hotkeys, "Hotkeys", StubHotkeys)
     settings = default_settings()
     settings["capture_dir"] = str(tmp_path / "out")
@@ -270,6 +271,18 @@ def test_hand_settling_after_the_drag_does_not_stop(desk):
     rec.wheel.scroll = desk.scroll
     wait_done(desk)
     assert desk.offset == 240 and same(saved(desk), desk.src)
+    desk.app.editor.hide()
+
+
+def test_a_jump_right_after_the_start_is_put_back(desk, monkeypatch):
+    """Log of 2026-12-21: on a laptop the pointer jumped 330 pixels in the first step (touchpad)."""
+    monkeypatch.setattr(app_module, "SCROLL_GRACE_S", 60)
+    wheel, jump = desk.scroll, [QtCore.QPoint(-229, -239)]
+    desk.scroll = lambda dx, dy: (wheel(dx, dy), jump and setattr(desk, "pointer", desk.pointer + jump.pop(0)))
+    rec = start(desk)
+    rec.wheel.scroll = desk.scroll
+    wait_done(desk)
+    assert desk.offset == 240 and same(saved(desk), desk.src) and desk.messages == []
     desk.app.editor.hide()
 
 
