@@ -35,12 +35,6 @@ HIDE_DELAY_MS = 200  # let a hidden editor disappear from the screen before the 
 SCROLL_WAIT_MS = 300  # F-73: after each wheel step, for the application to redraw
 SCROLL_PROBES = (1, 4, 16)  # wheel units tried until the content moves: pynput's unit differs per platform
 SCROLL_MIN_HEIGHT = 50  # logical pixels; lower regions are refused
-# moving the mouse further than this (logical pixels) stops the capture; 20 was too little: the
-# hand still settling after the drag moved the pointer 30-70 pixels in the first half second
-SCROLL_MOVE_STOP = 100
-# seconds after the start in which a move puts the pointer back instead of stopping: lifting a
-# finger from a touchpad after the drag moved it 100-330 pixels (Linux laptop, 2026-12-21)
-SCROLL_GRACE_S = 1.0
 HOTKEY_HELP = ("Modifiers joined with +, then one key, e.g. Ctrl+Alt+R.\nModifiers: Ctrl, Alt, Shift, Super"
                " (macOS also Cmd, Option).\nKeys: a letter or digit, F1 to F12, Space.")
 
@@ -494,11 +488,14 @@ class StepsRecorder(QtCore.QObject):
 class ScrollRecorder(QtCore.QObject):
     """Scrolling capture of the logical rect `sel` on `screen` (F-73): puts the pointer in the
     middle, scrolls down with synthesized wheel steps and joins the images (core.Stitcher) until
-    nothing changes, the height limit, Esc, a mouse movement or images that do not overlap.
+    nothing changes, the height limit, Esc, a mouse button or images that do not overlap. Mouse
+    movement does not stop it (a touchpad or a settling hand moved the pointer 30-330 pixels
+    right after the drag, 2026-12-21); the pointer is put back into the middle before each step.
     Emits `done` with the joined QImage (None if not even the first image was taken) and a
     message for the user ("" if there is nothing to tell)."""
     done = QtCore.Signal(object, str)
     esc = QtCore.Signal()  # from the pynput keyboard thread, so queued to this one
+    clicked = QtCore.Signal()  # from the pynput mouse thread, likewise
 
     def __init__(self, screen, sel):
         super().__init__()
@@ -514,7 +511,7 @@ class ScrollRecorder(QtCore.QObject):
         self.stop_reason = None
         self.finished = False
         self.frame = Frame(self.rect)
-        self.hint = QtWidgets.QLabel("Scrolling… Esc stops", None, OVERLAY_FLAGS | Qt.WindowType.WindowTransparentForInput)
+        self.hint = QtWidgets.QLabel("Scrolling… Esc or click stops", None, OVERLAY_FLAGS | Qt.WindowType.WindowTransparentForInput)
         self.hint.setStyleSheet("background: white; color: #e61e1e; border: 1px solid #e61e1e; padding: 2px 6px;")
         self.hint.adjustSize()
         others = [s.availableGeometry() for s in QtGui.QGuiApplication.screens() if s is not screen]
@@ -523,8 +520,12 @@ class ScrollRecorder(QtCore.QObject):
             self.hint.move(pos)
             self.hint.show()
         self.esc.connect(lambda: self.stop("Esc"))
+        self.clicked.connect(lambda: self.stop("mouse click"))
         self.listener = keyboard.Listener(on_press=self._pynput_key)
         self.listener.start()
+        # the click also reaches the application; the capture stops before its next image
+        self.clicks = mouse.Listener(on_click=lambda x, y, button, pressed: pressed and self.clicked.emit())
+        self.clicks.start()
         QtGui.QCursor.setPos(self.centre)
         log.info("scroll started: region %d,%d %dx%d on screen %s, pointer from %d,%d to %d,%d",
                  self.rect.x(), self.rect.y(), self.rect.width(), self.rect.height(), screen.name(),
@@ -548,9 +549,10 @@ class ScrollRecorder(QtCore.QObject):
         # compare later moves with where Qt reports the pointer now: on X11 with several screens it
         # reported another spot than the one set, and every capture stopped as "mouse moved"
         self.anchor = QtGui.QCursor.pos()
-        self.grace_until = time.monotonic() + SCROLL_GRACE_S
         log.info("scroll: pointer reported at %d,%d (set to %d,%d)",
                  self.anchor.x(), self.anchor.y(), self.centre.x(), self.centre.y())
+        if sys.platform == "darwin" and not mac_listen_allowed():
+            log.info("scroll: no macOS Input Monitoring, a click cannot stop the capture (Esc neither)")
         try:
             self.stitcher = Stitcher(self.grab())
         except Exception:
@@ -563,6 +565,12 @@ class ScrollRecorder(QtCore.QObject):
         if self.stop_reason is not None:
             self.finish("")
             return
+        pointer = QtGui.QCursor.pos()
+        if pointer != self.anchor:  # the wheel must keep reaching the region
+            QtGui.QCursor.setPos(self.centre)
+            self.anchor = QtGui.QCursor.pos()
+            log.info("scroll: pointer moved to %d,%d, put back to %d,%d", pointer.x(), pointer.y(),
+                     self.anchor.x(), self.anchor.y())
         try:
             self.wheel.scroll(0, -self.units)  # down
         except Exception:
@@ -574,14 +582,6 @@ class ScrollRecorder(QtCore.QObject):
     def after_step(self):
         if self.finished:
             return
-        pointer = QtGui.QCursor.pos()
-        if pointer != self.anchor and time.monotonic() < self.grace_until:
-            QtGui.QCursor.setPos(self.centre)  # the wheel must keep reaching the region
-            self.anchor = QtGui.QCursor.pos()
-            log.info("scroll: pointer moved to %d,%d right after the start, put back to %d,%d",
-                     pointer.x(), pointer.y(), self.anchor.x(), self.anchor.y())
-        elif self.stop_reason is None and (pointer - self.anchor).manhattanLength() > SCROLL_MOVE_STOP:
-            self.stop(f"mouse moved from {self.anchor.x()},{self.anchor.y()} to {pointer.x()},{pointer.y()}")
         if self.stop_reason is not None:
             self.finish("")
             return
@@ -613,6 +613,7 @@ class ScrollRecorder(QtCore.QObject):
     def finish(self, message):
         self.finished = True
         self.listener.stop()
+        self.clicks.stop()
         self.frame.close()
         self.hint.close()
         QtGui.QCursor.setPos(self.home)

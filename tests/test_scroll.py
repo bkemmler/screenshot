@@ -160,9 +160,9 @@ class Desk:
 
 
 class FakeKeyListener:
-    def __init__(self, on_press):
-        self.on_press, self.running = on_press, False
-        Desk.current.listeners.append(self)
+    def __init__(self, on_press=None, on_click=None):
+        self.on_press, self.on_click, self.running = on_press, on_click, False
+        Desk.current.listeners.append(self)  # [0] the Esc listener, [1] the click listener
 
     def start(self):
         self.running = True
@@ -174,7 +174,7 @@ class FakeKeyListener:
 @pytest.fixture
 def desk(qapp, tmp_path, monkeypatch):
     d = Desk.current = Desk(page(300, width=100))
-    mouse = types.SimpleNamespace(Controller=lambda: types.SimpleNamespace(scroll=d.scroll))
+    mouse = types.SimpleNamespace(Controller=lambda: types.SimpleNamespace(scroll=d.scroll), Listener=FakeKeyListener)
     keyboard = types.SimpleNamespace(Listener=FakeKeyListener)
     monkeypatch.setitem(sys.modules, "pynput", types.SimpleNamespace(mouse=mouse, keyboard=keyboard))
     monkeypatch.setitem(sys.modules, "pynput.mouse", mouse)
@@ -183,7 +183,6 @@ def desk(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr(app_module.QtGui.QCursor, "setPos", staticmethod(lambda p: setattr(d, "pointer", p)))
     monkeypatch.setattr(app_module.ScrollRecorder, "grab", lambda self: d.grab())
     monkeypatch.setattr(app_module, "SCROLL_WAIT_MS", 5)
-    monkeypatch.setattr(app_module, "SCROLL_GRACE_S", 0)  # the grace test sets its own
     monkeypatch.setattr(app_module.hotkeys, "Hotkeys", StubHotkeys)
     settings = default_settings()
     settings["capture_dir"] = str(tmp_path / "out")
@@ -220,23 +219,23 @@ def test_scrolls_to_the_end_and_delivers_one_image(desk):
     wait_done(desk)
     assert desk.offset == 240 and rec.units == 4  # 1 unit moved 10 rows: 4 units keep a third of 60 rows
     assert same(saved(desk), desk.src)
-    assert desk.pointer == QtCore.QPoint(50, 40) and not desk.listeners[0].running and not rec.frame.isVisible()
+    assert desk.pointer == QtCore.QPoint(50, 40) and not rec.frame.isVisible()
+    assert [l.running for l in desk.listeners] == [False, False]
     assert desk.messages == [] and desk.app.editor.isVisible() and desk.app.editor.strip.count() == 1
     assert QtGui.QGuiApplication.clipboard().image().height() == 300
     desk.app.editor.hide()
 
 
-@pytest.mark.parametrize("how", ["esc", "shortcut", "mouse"])
+@pytest.mark.parametrize("how", ["esc", "shortcut", "click"])
 def test_the_user_stops_and_keeps_what_was_captured(desk, how):
-    rec = start(desk)
+    start(desk)
     if how == "esc":
         desk.listeners[0].on_press(types.SimpleNamespace(name="esc"))
     elif how == "shortcut":
         desk.app.hotkeys.triggered.emit("scroll")
-    else:  # the user moves the mouse during the first wheel step
-        wheel = desk.scroll
-        desk.scroll = lambda dx, dy: (wheel(dx, dy), setattr(desk, "pointer", desk.pointer + QtCore.QPoint(120, 0)))
-        rec.wheel.scroll = desk.scroll
+    else:
+        desk.listeners[1].on_click(70, 50, None, False)  # a release alone does not stop
+        desk.listeners[1].on_click(70, 50, None, True)
     wait_done(desk)
     assert same(saved(desk), desk.src.copy(0, 0, 100, 60)) and desk.messages == []
     desk.app.editor.hide()
@@ -263,26 +262,21 @@ def test_no_overlap_stops_with_a_message(desk, tmp_path, monkeypatch):
     desk.app.editor.hide()
 
 
-def test_hand_settling_after_the_drag_does_not_stop(desk):
-    """Log of 2026-12-21: the pointer drifted 9,31 and then 13,36 pixels during the first steps."""
-    wheel, drift = desk.scroll, [QtCore.QPoint(-9, -31), QtCore.QPoint(-13, -36)]
-    desk.scroll = lambda dx, dy: (wheel(dx, dy), drift and setattr(desk, "pointer", desk.pointer + drift.pop(0)))
-    rec = start(desk)
-    rec.wheel.scroll = desk.scroll
-    wait_done(desk)
-    assert desk.offset == 240 and same(saved(desk), desk.src)
-    desk.app.editor.hide()
+def test_mouse_moves_do_not_stop_and_the_pointer_is_put_back(desk):
+    """Logs of 2026-12-21: a settling hand (9,31 then 13,36 pixels) and a touchpad (330 pixels)."""
+    wheel, moves, at = desk.scroll, [QtCore.QPoint(-9, -31), QtCore.QPoint(-229, -239), QtCore.QPoint(400, 0)], []
 
+    def scroll(dx, dy):
+        at.append(desk.pointer)
+        wheel(dx, dy)
+        if moves:
+            desk.pointer = desk.pointer + moves.pop(0)
 
-def test_a_jump_right_after_the_start_is_put_back(desk, monkeypatch):
-    """Log of 2026-12-21: on a laptop the pointer jumped 330 pixels in the first step (touchpad)."""
-    monkeypatch.setattr(app_module, "SCROLL_GRACE_S", 60)
-    wheel, jump = desk.scroll, [QtCore.QPoint(-229, -239)]
-    desk.scroll = lambda dx, dy: (wheel(dx, dy), jump and setattr(desk, "pointer", desk.pointer + jump.pop(0)))
     rec = start(desk)
-    rec.wheel.scroll = desk.scroll
+    rec.wheel.scroll = scroll
     wait_done(desk)
     assert desk.offset == 240 and same(saved(desk), desk.src) and desk.messages == []
+    assert set(at) == {rec.rect.center()}  # every wheel step went to the middle of the region
     desk.app.editor.hide()
 
 

@@ -42,7 +42,7 @@ The builds are **not signed**, so each system asks once for confirmation.
    recording runs but makes no step images; about 1.5 seconds after the start screenshot shows a
    warning and the log has the line `steps: click listener alive ..., macOS Input Monitoring False, ...`.
    Once a click has made an image, there is no warning.
-   Scrolling sends mouse wheel steps (Accessibility) and listens for `Esc` (Input Monitoring);
+   Scrolling sends mouse wheel steps (Accessibility) and listens for `Esc` and clicks (Input Monitoring);
    without Accessibility it shows a message and saves only the visible region.
    Allow screenshot in System Settings > Privacy & Security > **Accessibility** and
    > **Input Monitoring**, then quit and restart screenshot. As with Screen Recording, a new
@@ -102,7 +102,7 @@ offered when running from source, see [Autostart](#autostart).
 | `Ctrl+Alt+W` | Window: all screens freeze and dim; the window under the pointer is undimmed with a red border, click it to capture it including its title bar. `Esc` or right click cancels. |
 | `Ctrl+Alt+F` | Fullscreen: with one screen, captured at once. With several, all screens freeze and dim; the one under the pointer shows a red border, click it to capture it. `Esc` or right click cancels. |
 | `Ctrl+Alt+S` | Steps: drag the region to record (as for Region, the frozen image follows the pointer between screens); recording starts at once on the screen where the region was drawn. Press `Ctrl+Alt+S` again (or tray > Stop steps, or Stop in the control window) to stop, also while paused. See [Steps](#steps). |
-| `Ctrl+Alt+L` | Scrolling: drag a rectangle over the scrolling content only; screenshot scrolls it down and joins the images into one tall image. `Esc`, moving the mouse or `Ctrl+Alt+L` again stops. See [Scrolling](#scrolling). |
+| `Ctrl+Alt+L` | Scrolling: drag a rectangle over the scrolling content only; screenshot scrolls it down and joins the images into one tall image. `Esc`, a mouse click or `Ctrl+Alt+L` again stops. See [Scrolling](#scrolling). |
 | `Ctrl+Alt+E` | Open editor: opens the editor on the newest capture of the capture folder (a Steps recording at its first image), or without an image if the folder is empty. An editor that is already open only comes to the front and keeps its image and annotations. See [Editor](#editor). |
 
 On macOS `Ctrl` is the Control key and `Alt` the Option key, so the defaults are
@@ -212,12 +212,13 @@ Scrolling captures content that is taller than its window, e.g. a long web page 
    pixels is refused with a message.
 2. screenshot puts the mouse pointer in the middle of the rectangle and scrolls down with
    the mouse wheel, starting from what is visible. A thin red frame lies outside the
-   rectangle with the hint "Scrolling… Esc stops"; nothing covers the content.
+   rectangle with the hint "Scrolling… Esc or click stops"; nothing covers the content.
 3. It stops by itself when the content no longer moves (the end) or at 20,000 pixels height.
-   Press `Esc`, `Ctrl+Alt+L` or move the mouse by more than 100 pixels to stop earlier; what
-   was captured so far is kept. Smaller moves, e.g. the hand settling after the drag, are
-   ignored; in the first second any move just puts the pointer back into the middle (a finger
-   lifted from a touchpad). Do not click: the click would reach the application.
+   Press `Esc`, `Ctrl+Alt+L` or any mouse button to stop earlier; what was captured so far is
+   kept. Prefer `Esc`: a click also reaches the application under the pointer (e.g. follows a
+   link); the capture stops before its next image, so the click's effect is not in it. Moving
+   the mouse does not stop the capture: before each wheel step the pointer is put back into
+   the middle of the rectangle.
 4. The pointer returns where it was. One image `YYYY-MM-DD_HH-MM-SS_scroll.png` is saved,
    put on the clipboard and opened in the editor; no single images are kept.
 
@@ -625,7 +626,8 @@ placement on all four sides, on another screen or not at all, refused drags onto
 region, clicks on it, Pause/Resume, Stop, and Cancel deleting only the recording's own
 folder), the scrolling capture (joining synthetic images with and without overlap, fixed
 bars, the height limit and HiDPI; the flow with a faked wheel, pointer and `Esc` listener:
-step size, the end, stopping by `Esc`, hotkey and mouse, the refused low rectangle), the
+step size, the end, stopping by `Esc`, hotkey and click, mouse moves that only put the pointer
+back, the refused low rectangle), the
 tray icon click, and the editor (all tools driven with
 simulated mouse and keys, undo/redo, blur, crop, saving rules, Steps paging, strip with
 click, `Enter` and `Space`, strip pages with their triangles and arrow keys, settings memory, Open editor with and without captures and while
