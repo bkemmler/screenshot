@@ -1,8 +1,8 @@
 # screenshot
 
 Snagit-like capture tool for Linux (X11), macOS and Windows.
-**Version 1.6.0:** tray icon, reserved global hotkeys, region, window and fullscreen
-capture, step recording (Steps), automatic saving, the editor (open it any time, zoom,
+**Version 1.7.0:** tray icon, reserved global hotkeys, region, window and fullscreen
+capture, step recording (Steps), scrolling capture, automatic saving, the editor (open it any time, zoom,
 resizable strip with pages, keyboard navigation, copy the text of an image with the bundled
 Tesseract, delete captures to the trash from the strip),
 a settings dialog, optional autostart and a log
@@ -37,10 +37,12 @@ The builds are **not signed**, so each system asks once for confirmation.
    it in System Settings > Privacy & Security > Screen Recording (macOS 15+: "Screen &
    System Audio Recording"), then quit and restart screenshot. Because the build is not
    signed, macOS may ask again after each new version.
-5. **Accessibility and Input Monitoring permission** (only for Steps): Steps listens to
-   mouse clicks, which macOS allows only with these permissions. Without them the recording
-   runs but makes no step images; about 1.5 seconds after the start screenshot shows a
+5. **Accessibility and Input Monitoring permission** (only for Steps and Scrolling): Steps
+   listens to mouse clicks, which macOS allows only with these permissions. Without them the
+   recording runs but makes no step images; about 1.5 seconds after the start screenshot shows a
    warning and the log has the line `steps: click listener alive ..., macOS trusted False`.
+   Scrolling sends mouse wheel steps (Accessibility) and listens for `Esc` (Input Monitoring);
+   without Accessibility it shows a message and saves only the visible region.
    Allow screenshot in System Settings > Privacy & Security > **Accessibility** and
    > **Input Monitoring**, then quit and restart screenshot. As with Screen Recording, a new
    unsigned version may need the permission again.
@@ -83,7 +85,7 @@ uv run python -m screenshot
 ```
 
 A tray icon appears (a blue square with white corners and a red dot); its menu offers
-Region, Window, Fullscreen, Steps (Stop steps while recording) and Open editor, each with
+Region, Window, Fullscreen, Steps (Stop steps while recording), Scrolling and Open editor, each with
 its current hotkey, then Settings..., the version number and Quit. The program keeps running in the
 background until you choose Quit (or press `Ctrl+C` in the terminal). A left click on the
 tray icon starts Region, as the menu entry does (about 0.4 s later; a double click starts
@@ -99,15 +101,17 @@ offered when running from source, see [Autostart](#autostart).
 | `Ctrl+Alt+W` | Window: all screens freeze and dim; the window under the pointer is undimmed with a red border, click it to capture it including its title bar. `Esc` or right click cancels. |
 | `Ctrl+Alt+F` | Fullscreen: with one screen, captured at once. With several, all screens freeze and dim; the one under the pointer shows a red border, click it to capture it. `Esc` or right click cancels. |
 | `Ctrl+Alt+S` | Steps: drag the region to record (as for Region, the frozen image follows the pointer between screens); recording starts at once on the screen where the region was drawn. Press `Ctrl+Alt+S` again (or tray > Stop steps, or Stop in the control window) to stop, also while paused. See [Steps](#steps). |
+| `Ctrl+Alt+L` | Scrolling: drag a rectangle over the scrolling content only; screenshot scrolls it down and joins the images into one tall image. `Esc`, moving the mouse or `Ctrl+Alt+L` again stops. See [Scrolling](#scrolling). |
 | `Ctrl+Alt+E` | Open editor: opens the editor on the newest capture of the capture folder (a Steps recording at its first image), or without an image if the folder is empty. An editor that is already open only comes to the front and keeps its image and annotations. See [Editor](#editor). |
 
 On macOS `Ctrl` is the Control key and `Alt` the Option key, so the defaults are
-`Control+Option+R`, `Control+Option+W`, `Control+Option+F`, `Control+Option+S` and
-`Control+Option+E`.
+`Control+Option+R`, `Control+Option+W`, `Control+Option+F`, `Control+Option+S`,
+`Control+Option+L` and `Control+Option+E`.
 
-While a selection is open or a Steps recording runs, other capture hotkeys and menu entries
-are ignored (logged as `... ignored: ...`; during a recording a tray message says so). The
-Steps hotkey still stops the recording. Open editor is ignored then as well (logged as
+While a selection is open, a Steps recording or a scrolling capture runs, other capture
+hotkeys and menu entries are ignored (logged as `... ignored: ...`; during a Steps recording
+a tray message says so). The Steps hotkey still stops the recording, the Scrolling hotkey
+the scrolling capture. Open editor is ignored then as well (logged as
 `open editor ignored: ...`, no tray message).
 
 The hotkeys are reserved with the system: X11 `XGrabKey`, Windows `RegisterHotKey`,
@@ -134,6 +138,7 @@ or `~/Pictures/screenshot`):
 YYYY-MM-DD_HH-MM-SS_region.png
 YYYY-MM-DD_HH-MM-SS_window.png
 YYYY-MM-DD_HH-MM-SS_fullscreen.png
+YYYY-MM-DD_HH-MM-SS_scroll.png
 YYYY-MM-DD_HH-MM-SS_steps/001.png, 002.png, ...
 ```
 
@@ -196,6 +201,29 @@ The frame lies outside the region: if the region touches a screen edge, that sid
 frame is not visible. Click detection uses `pynput` (X11: the RECORD extension; Windows: a
 low-level mouse hook; macOS: an event tap, which needs the permissions listed under
 [Download and start](#download-and-start)).
+
+## Scrolling
+
+Scrolling captures content that is taller than its window, e.g. a long web page or document:
+
+1. Press `Ctrl+Alt+L` (or tray > Scrolling) and drag a rectangle over the scrolling content
+   only (not over the window's title, toolbar or scroll bar). A rectangle lower than 50
+   pixels is refused with a message.
+2. screenshot puts the mouse pointer in the middle of the rectangle and scrolls down with
+   the mouse wheel, starting from what is visible. A thin red frame lies outside the
+   rectangle with the hint "Scrolling… Esc stops"; nothing covers the content.
+3. It stops by itself when the content no longer moves (the end) or at 20,000 pixels height.
+   Press `Esc`, `Ctrl+Alt+L` or move the mouse to stop earlier; what was captured so far is
+   kept. Do not click: the click would reach the application.
+4. The pointer returns where it was. One image `YYYY-MM-DD_HH-MM-SS_scroll.png` is saved,
+   put on the clipboard and opened in the editor; no single images are kept.
+
+The first wheel step measures how far one step scrolls; the following steps are sized so
+two images overlap by about a third of the rectangle. screenshot waits 300 ms after each
+step for the application to redraw. Images are joined only where their rows match exactly.
+If they do not (a video, an animation, a blinking cursor in the rectangle), the capture
+stops there, keeps what fitted and says so; the log has the details. Bars that stay in place
+across the full width at the top or bottom of the rectangle appear once.
 
 ## Editor
 
@@ -371,7 +399,7 @@ Tray > **Settings...** opens it. **Save** applies everything at once, without a 
 | Field | Meaning |
 |---|---|
 | Capture folder | Where captures and Steps folders go; **Browse...** picks a folder. Must be an absolute path (`~` is allowed); it is created if missing. The editor strip switches to the new folder. |
-| Region / Window / Fullscreen / Steps / Open editor shortcut | Typed as text, e.g. `Ctrl+Alt+R` (format see [Settings and log](#settings-and-log)). |
+| Region / Window / Fullscreen / Steps / Scrolling / Open editor shortcut | Typed as text, e.g. `Ctrl+Alt+R` (format see [Settings and log](#settings-and-log)). |
 | Steps click mark | Ring around the click and step number, independently. A recording already running keeps its mark. |
 | Autostart | Start screenshot when you log in, see [Autostart](#autostart). |
 
@@ -446,6 +474,7 @@ an update:
     "window": "Ctrl+Alt+W",
     "fullscreen": "Ctrl+Alt+F",
     "steps": "Ctrl+Alt+S",
+    "scroll": "Ctrl+Alt+L",
     "editor": "Ctrl+Alt+E"
   },
   "steps": {
@@ -473,7 +502,7 @@ an update:
   image pixels (`2`, `4`, `8`) for frame and arrow, a font size in image pixels (`16`, `24`,
   `36`) for text and number.
 - Entries missing from an older file (e.g. `window`, `steps` from version 0.2, `editor`
-  from 0.3, the `editor` hotkey and `strip` from 1.1) use their defaults; the file itself
+  from 0.3, the `editor` hotkey and `strip` from 1.1, the `scroll` hotkey from 1.7) use their defaults; the file itself
   is not rewritten at start.
 - Hotkeys: modifiers joined with `+`, then one key. Modifiers: `Ctrl`, `Alt`, `Shift`,
   `Super` (also `Win`, `Meta`; on macOS also `Cmd`, `Option`). Keys: a letter or digit
@@ -543,6 +572,13 @@ The Linux build pulls in `evdev` (a dependency of `pynput`, unused by screenshot
   may show that change. If the tray menu is drawn by the panel rather than by screenshot
   and lies inside the region, choosing Stop steps there adds one image.
 - Quitting during a Steps recording keeps the images so far but writes no final image.
+- Scrolling: elements that stay in place inside the rectangle but do not span its full width
+  at the top or bottom (a sticky side bar, a chat button, a cookie banner) either stop the
+  capture early (no overlap) or appear several times; choose a rectangle without them.
+  Pages that load more content endlessly stop at the 20,000 pixel limit. Rectangles lower
+  than 50 pixels are refused. Only downward scrolling, no sideways. Smooth-scrolling
+  animations longer than 300 ms or fractional scale factors that render text differently
+  after each step can end the capture early with the no-overlap message.
 - Steps control window: only screenshot's own drag is kept off the region. A window manager
   move (e.g. `Alt`+drag on Linux) can still put it there; clicks on it then still make no
   image, but it is visible in the images. It is kept out of the focus with Qt's "does not
@@ -576,7 +612,10 @@ fake display, native-to-logical coordinate mapping, the Steps folder, numbering,
 mark and recording flow with a faked click listener (including the control window: its
 placement on all four sides, on another screen or not at all, refused drags onto the
 region, clicks on it, Pause/Resume, Stop, and Cancel deleting only the recording's own
-folder), the tray icon click, and the editor (all tools driven with
+folder), the scrolling capture (joining synthetic images with and without overlap, fixed
+bars, the height limit and HiDPI; the flow with a faked wheel, pointer and `Esc` listener:
+step size, the end, stopping by `Esc`, hotkey and mouse, the refused low rectangle), the
+tray icon click, and the editor (all tools driven with
 simulated mouse and keys, undo/redo, blur, crop, saving rules, Steps paging, strip with
 click, `Enter` and `Space`, strip pages with their triangles and arrow keys, settings memory, Open editor with and without captures and while
 capturing, zoom keys and wheel, middle-button panning, drawing while zoomed, strip sizes

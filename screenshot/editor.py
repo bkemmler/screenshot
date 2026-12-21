@@ -24,7 +24,7 @@ LABEL_H = 48     # strip height above the thumbnail: label and margins
 ZOOM_STEP = 1.25  # F-61: one key press or wheel notch
 MAX_ZOOM = 8.0
 OCR_TIMEOUT = 30000  # ms
-CAPTURE_NAME = re.compile(r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_((region|window|fullscreen)(_\d+)?\.png|steps(_\d+)?)")
+CAPTURE_NAME = re.compile(r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_((region|window|fullscreen|scroll)(_\d+)?\.png|steps(_\d+)?)")
 TOOLS = [("select", "Select", "V"), ("frame", "Frame", "R"), ("arrow", "Arrow", "A"), ("text", "Text", "T"),
          ("number", "Number", "N"), ("blur", "Blur", "B"), ("crop", "Crop", "C")]
 LIGHT = {"#ffd400", "#ffffff"}  # palette colours that need black digits on a number marker

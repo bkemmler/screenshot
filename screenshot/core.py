@@ -56,14 +56,15 @@ PALETTE = ["#e61e1e", "#ffd400", "#2fb344", "#1e6fe6", "#000000", "#ffffff"]  # 
 SIZES = {"frame": [2, 4, 8], "arrow": [2, 4, 8], "text": [16, 24, 36], "number": [16, 24, 36]}
 THUMBS = [(120, 72), (180, 108), (240, 144), (300, 180)]  # thumbnail sizes of the editor strip (F-62)
 LABELS = {"region": "Region", "window": "Window", "fullscreen": "Fullscreen", "steps": "Steps",
-          "editor": "Open editor"}  # global shortcuts; F-60: not a capture, capture() hands it to show_editor()
+          "scroll": "Scrolling", "editor": "Open editor"}  # global shortcuts; F-60: not a capture, capture() hands it to show_editor()
 
 
 def default_settings():
     pictures = QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.StandardLocation.PicturesLocation)
     return {"capture_dir": str(Path(pictures) / "screenshot"),
             "hotkeys": {"region": "Ctrl+Alt+R", "window": "Ctrl+Alt+W",
-                        "fullscreen": "Ctrl+Alt+F", "steps": "Ctrl+Alt+S", "editor": "Ctrl+Alt+E"},
+                        "fullscreen": "Ctrl+Alt+F", "steps": "Ctrl+Alt+S", "scroll": "Ctrl+Alt+L",
+                        "editor": "Ctrl+Alt+E"},
             "steps": {"ring": True, "number": True},  # click mark in step images (F-14)
             "editor": {"always_on_top": False,  # F-27
                        "strip": THUMBS[0][0],  # F-62: thumbnail width
@@ -313,3 +314,83 @@ def crop(shot, sel):
     x0, y0 = round(sel.x() * dpr), round(sel.y() * dpr)
     x1, y1 = round((sel.x() + sel.width()) * dpr), round((sel.y() + sel.height()) * dpr)
     return shot.copy(QtCore.QRect(x0, y0, x1 - x0, y1 - y0))
+
+
+MAX_SCROLL_HEIGHT = 20000  # F-73: image pixels
+
+
+def image_rows(image):
+    """One hash per pixel row of `image` (RGB32), to compare rows without numpy."""
+    data, bpl = bytes(image.constBits())[:image.sizeInBytes()], image.bytesPerLine()
+    return [hash(data[i:i + bpl]) for i in range(0, image.height() * bpl, bpl)]
+
+
+class Stitcher:
+    """F-73: joins images of one region scrolled downward into one tall image. Rows that stay
+    in place at the top and bottom (a fixed bar spanning the region) are left out of the
+    comparison and appear once. A new image is only joined where its rows match the previous
+    image exactly, over at least a quarter of the compared height."""
+
+    def __init__(self, first):
+        self.dpr = first.devicePixelRatio()
+        self.prev = self.image_of(first)
+        self.rows = image_rows(self.prev)
+        self.pieces = []  # (image, first row, end row) in order
+        self.end = None   # row of self.prev where the joined content ends; None until a step moved
+        self.expect = None  # rows moved by the last step; picks among equally good matches
+
+    @staticmethod
+    def image_of(frame):
+        image = (frame.toImage() if isinstance(frame, QtGui.QPixmap) else QtGui.QImage(frame)).convertToFormat(
+            QtGui.QImage.Format.Format_RGB32)
+        image.setDevicePixelRatio(1)  # rows are image pixels; the ratio is set again on the result
+        return image
+
+    def add(self, frame):
+        """Join `frame`; returns the rows it moved: 0 if nothing changed, None if it does not
+        overlap the previous image (nothing joined)."""
+        new = self.image_of(frame)
+        rows, h = image_rows(new), len(self.rows)
+        if new.size() != self.prev.size():
+            log.error("scroll: image size changed from %s to %s", self.prev.size(), new.size())
+            return None
+        top = next((y for y in range(h) if rows[y] != self.rows[y]), h)
+        if top == h:
+            return 0
+        bottom = next(y for y in range(h) if rows[h - 1 - y] != self.rows[h - 1 - y])
+        old, cur = self.rows[top:h - bottom], rows[top:h - bottom]
+        m = len(old)
+        matches = [d for d in range(1, m - max(1, m // 4) + 1) if cur[0] == old[d] and cur[:m - d] == old[d:]]
+        if not matches:
+            log.info("scroll: no overlap (fixed rows top %d, bottom %d, compared %d)", top, bottom, m)
+            return None
+        d = min(matches, key=lambda d: abs(d - self.expect)) if self.expect else matches[0]
+        if len(matches) > 1:
+            log.info("scroll: %d possible offsets %s..., took %d", len(matches), matches[:5], d)
+        if self.end is None:
+            self.pieces.append((self.prev, 0, h - bottom))
+            self.end = h - bottom
+        self.pieces.append((new, max(0, self.end - d), h - bottom))  # row `end` of prev is row end-d of new
+        self.prev, self.rows, self.end, self.expect = new, rows, h - bottom, d
+        return d
+
+    def height(self):
+        if self.end is None:
+            return self.prev.height()
+        return sum(max(0, b - a) for _, a, b in self.pieces) + self.prev.height() - self.end
+
+    def image(self):
+        """The joined image, at most MAX_SCROLL_HEIGHT rows, with the device pixel ratio of the frames."""
+        parts = self.pieces + [(self.prev, self.end or 0, self.prev.height())]
+        if self.end is None:
+            parts = parts[-1:]
+        result = QtGui.QImage(self.prev.width(), min(self.height(), MAX_SCROLL_HEIGHT), QtGui.QImage.Format.Format_RGB32)
+        p = QtGui.QPainter(result)
+        y = 0
+        for image, a, b in parts:
+            if b > a:
+                p.drawImage(QtCore.QPoint(0, y), image, QtCore.QRect(0, a, image.width(), b - a))
+                y += b - a
+        p.end()
+        result.setDevicePixelRatio(self.dpr)
+        return result

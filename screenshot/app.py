@@ -11,7 +11,8 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import VERSION, autostart, windowlist
 from .editor import Editor
-from .core import (LABELS, config_dir, control_pos, crop, draw_mark, load_settings, log, logical_rect,
+from . import core
+from .core import (LABELS, Stitcher, config_dir, control_pos, crop, draw_mark, load_settings, log, logical_rect,
                    make_steps_dir, remove_steps_dir, save_png, save_step, setup_logging, update_settings, window_at)
 
 if sys.platform == "win32":
@@ -31,6 +32,10 @@ PAUSED = QtGui.QColor(255, 170, 0)  # frame colour of a paused Steps recording (
 MENU_DELAY_MS = 400  # let the tray menu disappear before the screen is grabbed
 BORDER = 3  # width of the Steps frame around the region
 HIDE_DELAY_MS = 200  # let a hidden editor disappear from the screen before the grab (F-06)
+SCROLL_WAIT_MS = 300  # F-73: after each wheel step, for the application to redraw
+SCROLL_PROBES = (1, 4, 16)  # wheel units tried until the content moves: pynput's unit differs per platform
+SCROLL_MIN_HEIGHT = 50  # logical pixels; lower regions are refused
+SCROLL_MOVE_STOP = 20  # moving the mouse further than this (logical pixels) stops the capture
 HOTKEY_HELP = ("Modifiers joined with +, then one key, e.g. Ctrl+Alt+R.\nModifiers: Ctrl, Alt, Shift, Super"
                " (macOS also Cmd, Option).\nKeys: a letter or digit, F1 to F12, Space.")
 
@@ -479,6 +484,121 @@ class StepsRecorder(QtCore.QObject):
         return remove_steps_dir(self.folder, self.out)
 
 
+class ScrollRecorder(QtCore.QObject):
+    """Scrolling capture of the logical rect `sel` on `screen` (F-73): puts the pointer in the
+    middle, scrolls down with synthesized wheel steps and joins the images (core.Stitcher) until
+    nothing changes, the height limit, Esc, a mouse movement or images that do not overlap.
+    Emits `done` with the joined QImage (None if not even the first image was taken) and a
+    message for the user ("" if there is nothing to tell)."""
+    done = QtCore.Signal(object, str)
+    esc = QtCore.Signal()  # from the pynput keyboard thread, so queued to this one
+
+    def __init__(self, screen, sel):
+        super().__init__()
+        from pynput import keyboard, mouse  # needs a reachable X server on Linux, so not at module level
+        self.screen, self.sel = screen, sel
+        self.rect = sel.translated(screen.geometry().topLeft())  # global logical
+        self.centre = self.rect.center()
+        self.home = QtGui.QCursor.pos()
+        self.wheel = mouse.Controller()
+        self.stitcher = None
+        self.probe = 0  # index into SCROLL_PROBES until a step moved the content
+        self.units = SCROLL_PROBES[0]
+        self.stop_reason = None
+        self.finished = False
+        self.frame = Frame(self.rect)
+        self.hint = QtWidgets.QLabel("Scrolling… Esc stops", None, OVERLAY_FLAGS | Qt.WindowType.WindowTransparentForInput)
+        self.hint.setStyleSheet("background: white; color: #e61e1e; border: 1px solid #e61e1e; padding: 2px 6px;")
+        self.hint.adjustSize()
+        others = [s.availableGeometry() for s in QtGui.QGuiApplication.screens() if s is not screen]
+        pos = control_pos(self.rect, self.hint.size(), screen.availableGeometry(), BORDER, others)
+        if pos is not None:  # never over the region, it would be in the images
+            self.hint.move(pos)
+            self.hint.show()
+        self.esc.connect(lambda: self.stop("Esc"))
+        self.listener = keyboard.Listener(on_press=self._pynput_key)
+        self.listener.start()
+        QtGui.QCursor.setPos(self.centre)
+        log.info("scroll started: region %d,%d %dx%d on screen %s, pointer from %d,%d to %d,%d",
+                 self.rect.x(), self.rect.y(), self.rect.width(), self.rect.height(), screen.name(),
+                 self.home.x(), self.home.y(), self.centre.x(), self.centre.y())
+        QtCore.QTimer.singleShot(HIDE_DELAY_MS, self.first)  # the selection overlay must be gone from the screen
+
+    def _pynput_key(self, key):  # runs in the listener thread
+        if getattr(key, "name", None) == "esc":
+            self.esc.emit()
+
+    def grab(self):
+        return self.screen.grabWindow(0, *self.sel.getRect())  # only the region, no pointer
+
+    def stop(self, reason):
+        """Stop at the next step; what was joined so far is kept."""
+        if self.stop_reason is None:
+            self.stop_reason = reason
+            log.info("scroll: stop requested (%s)", reason)
+
+    def first(self):
+        try:
+            self.stitcher = Stitcher(self.grab())
+        except Exception:
+            log.exception("scroll: could not grab the first image")
+            self.finish("The scrolling capture failed. Details in the log.")
+            return
+        self.step()
+
+    def step(self):
+        if self.stop_reason is not None:
+            self.finish("")
+            return
+        try:
+            self.wheel.scroll(0, -self.units)  # down
+        except Exception:
+            log.exception("scroll: could not send the wheel step")
+            self.finish("Scrolling failed, only the visible part was captured. Details in the log.")
+            return
+        QtCore.QTimer.singleShot(SCROLL_WAIT_MS, self.after_step)
+
+    def after_step(self):
+        if self.finished:
+            return
+        if self.stop_reason is None and (QtGui.QCursor.pos() - self.centre).manhattanLength() > SCROLL_MOVE_STOP:
+            self.stop("mouse moved")
+        if self.stop_reason is not None:
+            self.finish("")
+            return
+        moved = self.stitcher.add(self.grab())
+        if moved is None:
+            self.finish("The scrolling capture stopped: two images did not overlap (a video or an animation in the"
+                        " region?). The image keeps what fitted. Details in the log.")
+        elif moved == 0 and self.probe is not None and self.probe + 1 < len(SCROLL_PROBES):
+            self.probe += 1
+            self.units = SCROLL_PROBES[self.probe]
+            log.info("scroll: nothing moved, trying %d wheel units", self.units)
+            self.step()
+        elif moved == 0:
+            self.finish("")  # the end of the content
+        else:
+            if self.probe is not None:  # first movement: choose the step so images overlap by a third
+                self.units = max(1, int(self.units * self.stitcher.prev.height() * 2 / 3 / moved))
+                log.info("scroll: %d wheel units moved %d rows, now %d units per step", SCROLL_PROBES[self.probe],
+                         moved, self.units)
+                self.probe = None
+            if self.stitcher.height() >= core.MAX_SCROLL_HEIGHT:
+                self.finish(f"The scrolling capture stopped at the limit of {core.MAX_SCROLL_HEIGHT} pixels.")
+            else:
+                self.step()
+
+    def finish(self, message):
+        self.finished = True
+        self.listener.stop()
+        self.frame.close()
+        self.hint.close()
+        QtGui.QCursor.setPos(self.home)
+        image = self.stitcher.image() if self.stitcher else None
+        log.info("scroll finished (%s): %s, message %r", self.stop_reason or "end", image and image.size(), message)
+        self.done.emit(image, message)
+
+
 class App(QtCore.QObject):
     def __init__(self, settings, settings_path):
         super().__init__()
@@ -487,6 +607,7 @@ class App(QtCore.QObject):
         self.settings_path = settings_path
         self.selector = None  # open RegionSelector or ScreenPicker
         self.steps = None     # running StepsRecorder
+        self.scroll = None    # running ScrollRecorder (F-73)
         self.box = None
         self.editor = Editor(settings, settings_path, self.out)
         self.editor.problem.connect(self.warn)
@@ -653,8 +774,8 @@ class App(QtCore.QObject):
     def show_editor(self):
         """F-60: tray entry and shortcut "Open editor"; not while a capture or recording runs."""
         log.info("open editor requested")
-        if self.steps is not None:
-            log.info("open editor ignored: a step recording is running")
+        if self.steps is not None or self.scroll is not None:
+            log.info("open editor ignored: a step recording or scrolling capture is running")
         elif self.selector is not None or self.restore_editor:  # restore_editor: hidden for a capture starting now
             log.info("open editor ignored: a selection is open")
         else:
@@ -667,6 +788,12 @@ class App(QtCore.QObject):
         log.info("capture requested: %s", mode)
         if self.selector is not None:
             log.info("%s ignored: a selection is open", mode)
+            return
+        if self.scroll is not None:  # F-73: its own shortcut stops it, like Steps
+            if mode == "scroll":
+                self.scroll.stop("shortcut")
+            else:
+                log.info("%s ignored: a scrolling capture is running", mode)
             return
         if self.steps is not None:
             if mode == "steps":
@@ -701,7 +828,7 @@ class App(QtCore.QObject):
             windows = [r for r in (logical_rect(n, scales) for n in native) if r is not None]
             log.info("window: %d windows listed, %d of them on a screen", len(native), len(windows))
             self.selector = ScreenPicker(screens, windows)
-        else:  # region, steps
+        else:  # region, steps, scroll
             screen = screen_at(QtGui.QCursor.pos()) or QtGui.QGuiApplication.primaryScreen()
             self.selector = RegionSelector(screen)
         selector = self.selector
@@ -714,8 +841,42 @@ class App(QtCore.QObject):
             self.editor_back()
         elif mode == "steps":
             self.start_steps(selector.screen_, selector.sel)
+        elif mode == "scroll":
+            self.start_scroll(selector.screen_, selector.sel, pixmap)
         else:
             self.deliver(pixmap, mode)
+
+    def start_scroll(self, screen, sel, visible):
+        """F-73; `visible` is the selected part of the frozen screen, saved if scrolling is impossible."""
+        if sel.height() < SCROLL_MIN_HEIGHT:
+            log.info("scroll refused: region only %d pixels high", sel.height())
+            self.tray.showMessage("screenshot", f"The region is lower than {SCROLL_MIN_HEIGHT} pixels. Select the"
+                                  " scrolling content for a scrolling capture.")
+            self.editor_back()
+            return
+        if sys.platform == "darwin" and not mac_accessibility_allowed():
+            self.warn("screenshot cannot scroll without the Accessibility permission, so only the visible part was"
+                      " captured.\n\nAllow it in System Settings > Privacy & Security > Accessibility, then quit and"
+                      " restart screenshot.")
+            self.deliver(visible, "scroll")
+            return
+        try:
+            self.scroll = ScrollRecorder(screen, sel)
+        except Exception:
+            log.exception("could not start the scrolling capture")
+            self.warn(f"The scrolling capture could not start.\n\nDetails: {self.settings_path.parent / 'screenshot.log'}")
+            self.editor_back()
+            return
+        self.scroll.done.connect(self.scroll_done)
+
+    def scroll_done(self, image, message):
+        self.scroll = None
+        if message:
+            self.tray.showMessage("screenshot", message, QtWidgets.QSystemTrayIcon.MessageIcon.Warning)
+        if image is None:
+            self.editor_back()
+        else:
+            self.deliver(QtGui.QPixmap.fromImage(image), "scroll")
 
     def start_steps(self, screen, sel):
         try:
@@ -913,6 +1074,20 @@ def mac_screen_capture_allowed():
     except Exception:
         log.exception("could not check the macOS Screen Recording permission")
         return True  # unknown: do not nag; the grab log lines still show a blank capture
+
+
+def mac_accessibility_allowed():
+    """macOS (F-73): synthesized wheel events need the Accessibility permission; without it
+    they are dropped silently."""
+    try:
+        ax = ctypes.CDLL("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
+        ax.AXIsProcessTrusted.restype = ctypes.c_bool
+        allowed = ax.AXIsProcessTrusted()
+        log.info("macOS Accessibility permission: %s", allowed)
+        return allowed
+    except Exception:
+        log.exception("could not check the macOS Accessibility permission")
+        return True  # unknown: try; the log then shows whether anything moved
 
 
 def main():

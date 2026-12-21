@@ -267,8 +267,8 @@ def test_grab_logs_what_a_blank_capture_needs(qapp, caplog):
 def test_tray_menu_offers_all_modes(qapp, tmp_path, monkeypatch):
     a = make_app(tmp_path, monkeypatch)
     labels = [act.text() for act in a.menu.actions() if act.text()]
-    assert labels[:5] == ["Region\tCtrl+Alt+R", "Window\tCtrl+Alt+W", "Fullscreen\tCtrl+Alt+F", "Steps\tCtrl+Alt+S",
-                          "Open editor\tCtrl+Alt+E"]
+    assert labels[:6] == ["Region\tCtrl+Alt+R", "Window\tCtrl+Alt+W", "Fullscreen\tCtrl+Alt+F", "Steps\tCtrl+Alt+S",
+                          "Scrolling\tCtrl+Alt+L", "Open editor\tCtrl+Alt+E"]
 
 
 # --- window mode (F-02) ---------------------------------------------------------------------
@@ -740,7 +740,7 @@ def test_open_editor_is_ignored_during_a_recording(qapp, tmp_path, monkeypatch, 
     steps = start_steps(a)
     a.capture("editor")
     assert not a.editor.isVisible() and a.steps is steps
-    assert "open editor ignored: a step recording is running" in caplog.text
+    assert "open editor ignored: a step recording or scrolling capture is running" in caplog.text
     a.capture("steps")
     a.editor.hide()
 
@@ -765,7 +765,7 @@ class ReservingHotkeys(QtCore.QObject):
 
 
 NEW_KEYS = {"region": "Ctrl+Shift+1", "window": "Ctrl+Shift+2", "fullscreen": "Ctrl+Shift+3", "steps": "Ctrl+Shift+4",
-            "editor": "Ctrl+Shift+5"}
+            "scroll": "Ctrl+Shift+6", "editor": "Ctrl+Shift+5"}
 
 
 @pytest.fixture
@@ -803,9 +803,9 @@ def test_changed_shortcuts_work_at_once_and_are_stored(settings_app, tmp_path):
     a = settings_app
     assert apply(a, tmp_path) == []
     assert ReservingHotkeys.active == NEW_KEYS and a.settings["hotkeys"] == NEW_KEYS
-    assert [act.text() for act in a.menu.actions()][:5] == [
+    assert [act.text() for act in a.menu.actions()][:6] == [
         "Region\tCtrl+Shift+1", "Window\tCtrl+Shift+2", "Fullscreen\tCtrl+Shift+3", "Steps\tCtrl+Shift+4",
-        "Open editor\tCtrl+Shift+5"]
+        "Scrolling\tCtrl+Shift+6", "Open editor\tCtrl+Shift+5"]
     a.hotkeys.triggered.emit("region")  # the new object is connected
     assert a.selector is not None
     QtTest.QTest.keyClick(a.selector, Qt.Key.Key_Escape)
