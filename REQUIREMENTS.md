@@ -154,7 +154,7 @@ Agreed with the client on 2026-12-21.
 
 | No. | Requirement | Status | Note |
 |---|---|---|---|
-| D-01 | **Pictures in the README** that show what the program looks like, without real data: the editor with annotations and the strip, an image of a Steps recording, the settings dialog. They come from the real windows filled with a made-up dashboard, rendered by `tools/readme-screenshots.py` (Qt offscreen) into `docs/images/`, so they can be rendered again after a UI change; no path of the machine appears in them. | 🔧 rendered and looked at; client's look open | added 2026-12-21 (Claude Opus 5.5) |
+| D-01 | **Pictures in the README** that show what the program looks like, without real data: the editor with annotations and the strip, an image of a Steps recording, the settings dialog. They come from the real windows filled with a made-up dashboard, rendered by `tools/readme-screenshots.py` (Qt offscreen) into `docs/images/`, so they can be rendered again after a UI change; no path of the machine appears in them. | ✅ approved by the client on 2026-12-22 (`02017c8`) | added 2026-12-21 (Claude Opus 5.5) |
 
 ## 4. Not part of version 1
 
