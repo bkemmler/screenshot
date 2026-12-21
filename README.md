@@ -222,8 +222,10 @@ Scrolling captures content that is taller than its window, e.g. a long web page 
 
 The first wheel step measures how far one step scrolls; the following steps are sized so
 two images overlap by about a third of the rectangle. screenshot waits 300 ms after each
-step for the application to redraw. Images are joined only where their rows match exactly.
-If they do not (a video, an animation, a blinking cursor in the rectangle), the capture
+step for the application to redraw. Images are joined only where their rows match exactly;
+up to 32 pixels at the left and right edge are left out of that comparison, so a moving
+scrollbar thumb or line marks in a terminal's margin do not stop the capture (the joined image
+shows the edges of the newer image). If they do not (a video, an animation, a blinking cursor in the rectangle), the capture
 stops there, keeps what fitted and says so. The log names the offset that came closest and
 how many rows matched there; the two images that did not fit are kept next to the log as
 `scroll-no-overlap-1.png` and `-2.png` (overwritten the next time). Bars that stay in place
@@ -577,7 +579,8 @@ The Linux build pulls in `evdev` (a dependency of `pynput`, unused by screenshot
   and lies inside the region, choosing Stop steps there adds one image.
 - Quitting during a Steps recording keeps the images so far but writes no final image.
 - Scrolling: elements that stay in place inside the rectangle but do not span its full width
-  at the top or bottom (a sticky side bar, a chat button, a cookie banner) either stop the
+  at the top or bottom and lie more than 32 pixels from its side edges (a sticky side bar, a
+  chat button, a cookie banner) either stop the
   capture early (no overlap) or appear several times; choose a rectangle without them.
   Pages that load more content endlessly stop at the 20,000 pixel limit. Rectangles lower
   than 50 pixels are refused. Only downward scrolling, no sideways. Smooth-scrolling

@@ -62,6 +62,22 @@ def test_no_overlap_keeps_what_matched(qapp):
     assert same(s.image(), src.copy(0, 0, W, 90))
 
 
+def test_a_moving_scrollbar_thumb_at_the_side_does_not_break_the_join(qapp):
+    src = page(200)
+
+    def with_thumb(top):  # a thumb in the right edge and a mark at the left, both moving with the page
+        image = frame(src, top)
+        p = QtGui.QPainter(image)
+        p.fillRect(W - 3, 5 + top // 5, 3, 10, QtGui.QColor("gray"))
+        p.fillRect(1, 40 - top // 3, 2, 4, QtGui.QColor("red"))
+        p.end()
+        return image
+
+    s = Stitcher(with_thumb(0))
+    assert [s.add(with_thumb(top)) for top in (30, 60)] == [30, 30]
+    assert same(s.image().copy(4, 0, W - 8, 120), src.copy(4, 0, W - 8, 120))
+
+
 def test_a_single_image_is_returned_as_it_is(qapp):
     first = frame(page(100), 0)
     s = Stitcher(first)

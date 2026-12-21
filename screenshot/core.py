@@ -320,16 +320,21 @@ MAX_SCROLL_HEIGHT = 20000  # F-73: image pixels
 
 
 def image_rows(image):
-    """One hash per pixel row of `image` (RGB32), to compare rows without numpy."""
+    """One hash per pixel row of `image` (RGB32), to compare rows without numpy. Up to 32 pixels
+    at each side are left out: a scrollbar thumb, line marks or a border there change with every
+    step (seen in a Linux terminal) while the content between them only moves."""
     data, bpl = bytes(image.constBits())[:image.sizeInBytes()], image.bytesPerLine()
-    return [hash(data[i:i + bpl]) for i in range(0, image.height() * bpl, bpl)]
+    a = min(32, image.width() // 8) * 4
+    b = image.width() * 4 - a
+    return [hash(data[i + a:i + b]) for i in range(0, image.height() * bpl, bpl)]
 
 
 class Stitcher:
     """F-73: joins images of one region scrolled downward into one tall image. Rows that stay
     in place at the top and bottom (a fixed bar spanning the region) are left out of the
-    comparison and appear once. A new image is only joined where its rows match the previous
-    image exactly, over at least a quarter of the compared height."""
+    comparison and appear once. A new image is only joined where its rows (without the side
+    margins, see image_rows) match the previous image exactly, over at least a quarter of the
+    compared height."""
 
     def __init__(self, first):
         self.dpr = first.devicePixelRatio()
