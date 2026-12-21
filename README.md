@@ -40,7 +40,8 @@ The builds are **not signed**, so each system asks once for confirmation.
 5. **Accessibility and Input Monitoring permission** (only for Steps and Scrolling): Steps
    listens to mouse clicks, which macOS allows only with these permissions. Without them the
    recording runs but makes no step images; about 1.5 seconds after the start screenshot shows a
-   warning and the log has the line `steps: click listener alive ..., macOS trusted False`.
+   warning and the log has the line `steps: click listener alive ..., macOS Input Monitoring False, ...`.
+   Once a click has made an image, there is no warning.
    Scrolling sends mouse wheel steps (Accessibility) and listens for `Esc` (Input Monitoring);
    without Accessibility it shows a message and saves only the visible region.
    Allow screenshot in System Settings > Privacy & Security > **Accessibility** and

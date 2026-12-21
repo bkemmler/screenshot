@@ -402,9 +402,11 @@ class StepsRecorder(QtCore.QObject):
         """pynput reports a failed start only in its thread; macOS without permission listens to nothing."""
         if self.listener is None:
             return  # already stopped
-        alive, trusted = self.listener.is_alive(), getattr(self.listener, "IS_TRUSTED", True)  # macOS only
-        log.info("steps: click listener alive %s, macOS trusted %s", alive, trusted)
-        if not alive or not trusted:
+        alive, listen = self.listener.is_alive(), mac_listen_allowed() if sys.platform == "darwin" else True
+        log.info("steps: click listener alive %s, macOS Input Monitoring %s, Accessibility %s, clicks so far %d",
+                 alive, listen, getattr(self.listener, "IS_TRUSTED", "-"), self.n)
+        # pynput's IS_TRUSTED is Accessibility, which a listen-only tap does not need: it warned with working clicks
+        if self.n == 0 and (not alive or not listen):
             self.problem.emit(
                 "Steps cannot see your clicks, so no step images are made. Stop the recording."
                 + ("\n\nmacOS: allow screenshot in System Settings > Privacy & Security > Accessibility"
@@ -1074,6 +1076,17 @@ def mac_screen_capture_allowed():
     except Exception:
         log.exception("could not check the macOS Screen Recording permission")
         return True  # unknown: do not nag; the grab log lines still show a blank capture
+
+
+def mac_listen_allowed():
+    """macOS: Steps' listen-only click tap needs the Input Monitoring permission (macOS 10.15+)."""
+    try:
+        cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+        cg.CGPreflightListenEventAccess.restype = ctypes.c_bool
+        return cg.CGPreflightListenEventAccess()
+    except Exception:
+        log.exception("could not check the macOS Input Monitoring permission")
+        return True  # unknown: no warning; the log shows whether clicks arrive
 
 
 def mac_accessibility_allowed():

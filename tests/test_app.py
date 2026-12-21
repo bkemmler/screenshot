@@ -447,6 +447,19 @@ def test_steps_dead_listener_warns(qapp, tmp_path, monkeypatch, fake_pynput, cap
     a.capture("steps")
 
 
+@pytest.mark.parametrize("listen, clicks, warns", [(False, 0, True), (False, 1, False), (True, 0, False)])
+def test_steps_macos_listen_permission(qapp, tmp_path, monkeypatch, fake_pynput, listen, clicks, warns):
+    a = make_app(tmp_path, monkeypatch)
+    steps = start_steps(a)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(app_module, "mac_listen_allowed", lambda: listen)
+    steps.n = clicks  # a click that already made an image proves the listener works
+    steps.check_listener()
+    assert (a.box is not None and "cannot see your clicks" in a.box.text()) == warns
+    monkeypatch.setattr(sys, "platform", "linux")
+    a.capture("steps")
+
+
 def test_steps_without_pynput_backend_warns(qapp, tmp_path, monkeypatch, caplog):
     monkeypatch.setitem(sys.modules, "pynput", None)  # import fails
     a = make_app(tmp_path, monkeypatch)
