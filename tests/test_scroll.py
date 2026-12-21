@@ -199,10 +199,22 @@ def test_the_user_stops_and_keeps_what_was_captured(desk, how):
         desk.listeners[0].on_press(types.SimpleNamespace(name="esc"))
     elif how == "shortcut":
         desk.app.hotkeys.triggered.emit("scroll")
-    else:
-        desk.pointer = rec.centre + QtCore.QPoint(30, 0)
+    else:  # the user moves the mouse during the first wheel step
+        wheel = desk.scroll
+        desk.scroll = lambda dx, dy: (wheel(dx, dy), setattr(desk, "pointer", desk.pointer + QtCore.QPoint(30, 0)))
+        rec.wheel.scroll = desk.scroll
     wait_done(desk)
     assert same(saved(desk), desk.src.copy(0, 0, 100, 60)) and desk.messages == []
+    desk.app.editor.hide()
+
+
+def test_pointer_reported_elsewhere_than_set_still_scrolls(desk, monkeypatch):
+    """X11 with several screens: QCursor.pos() did not return the point given to setPos."""
+    monkeypatch.setattr(app_module.QtGui.QCursor, "setPos",
+                        staticmethod(lambda p: setattr(desk, "pointer", p + QtCore.QPoint(500, -300))))
+    start(desk)
+    wait_done(desk)
+    assert desk.offset == 240 and same(saved(desk), desk.src)
     desk.app.editor.hide()
 
 

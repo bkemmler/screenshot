@@ -1,7 +1,7 @@
 # screenshot
 
 Snagit-like capture tool for Linux (X11), macOS and Windows.
-**Version 1.7.0:** tray icon, reserved global hotkeys, region, window and fullscreen
+**Version 1.7.1:** tray icon, reserved global hotkeys, region, window and fullscreen
 capture, step recording (Steps), scrolling capture, automatic saving, the editor (open it any time, zoom,
 resizable strip with pages, keyboard navigation, copy the text of an image with the bundled
 Tesseract, delete captures to the trash from the strip),

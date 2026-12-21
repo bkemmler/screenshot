@@ -540,6 +540,11 @@ class ScrollRecorder(QtCore.QObject):
             log.info("scroll: stop requested (%s)", reason)
 
     def first(self):
+        # compare later moves with where Qt reports the pointer now: on X11 with several screens it
+        # reported another spot than the one set, and every capture stopped as "mouse moved"
+        self.anchor = QtGui.QCursor.pos()
+        log.info("scroll: pointer reported at %d,%d (set to %d,%d)",
+                 self.anchor.x(), self.anchor.y(), self.centre.x(), self.centre.y())
         try:
             self.stitcher = Stitcher(self.grab())
         except Exception:
@@ -563,8 +568,9 @@ class ScrollRecorder(QtCore.QObject):
     def after_step(self):
         if self.finished:
             return
-        if self.stop_reason is None and (QtGui.QCursor.pos() - self.centre).manhattanLength() > SCROLL_MOVE_STOP:
-            self.stop("mouse moved")
+        pointer = QtGui.QCursor.pos()
+        if self.stop_reason is None and (pointer - self.anchor).manhattanLength() > SCROLL_MOVE_STOP:
+            self.stop(f"mouse moved from {self.anchor.x()},{self.anchor.y()} to {pointer.x()},{pointer.y()}")
         if self.stop_reason is not None:
             self.finish("")
             return
