@@ -35,7 +35,9 @@ HIDE_DELAY_MS = 200  # let a hidden editor disappear from the screen before the 
 SCROLL_WAIT_MS = 300  # F-73: after each wheel step, for the application to redraw
 SCROLL_PROBES = (1, 4, 16)  # wheel units tried until the content moves: pynput's unit differs per platform
 SCROLL_MIN_HEIGHT = 50  # logical pixels; lower regions are refused
-SCROLL_MOVE_STOP = 20  # moving the mouse further than this (logical pixels) stops the capture
+# moving the mouse further than this (logical pixels) stops the capture; 20 was too little: the
+# hand still settling after the drag moved the pointer 30-70 pixels in the first half second
+SCROLL_MOVE_STOP = 100
 HOTKEY_HELP = ("Modifiers joined with +, then one key, e.g. Ctrl+Alt+R.\nModifiers: Ctrl, Alt, Shift, Super"
                " (macOS also Cmd, Option).\nKeys: a letter or digit, F1 to F12, Space.")
 
@@ -576,6 +578,9 @@ class ScrollRecorder(QtCore.QObject):
             return
         moved = self.stitcher.add(self.grab())
         if moved is None:
+            for i, image in enumerate(self.stitcher.failed or (), 1):  # for the diagnosis; overwritten each time
+                path = config_dir() / f"scroll-no-overlap-{i}.png"
+                log.info("scroll: image %d of the failed join kept as %s: %s", i, path, image.save(str(path)))
             self.finish("The scrolling capture stopped: two images did not overlap (a video or an animation in the"
                         " region?). The image keeps what fitted. Details in the log.")
         elif moved == 0 and self.probe is not None and self.probe + 1 < len(SCROLL_PROBES):

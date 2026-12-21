@@ -214,8 +214,9 @@ Scrolling captures content that is taller than its window, e.g. a long web page 
    the mouse wheel, starting from what is visible. A thin red frame lies outside the
    rectangle with the hint "Scrolling… Esc stops"; nothing covers the content.
 3. It stops by itself when the content no longer moves (the end) or at 20,000 pixels height.
-   Press `Esc`, `Ctrl+Alt+L` or move the mouse to stop earlier; what was captured so far is
-   kept. Do not click: the click would reach the application.
+   Press `Esc`, `Ctrl+Alt+L` or move the mouse by more than 100 pixels to stop earlier; what
+   was captured so far is kept. Smaller moves, e.g. the hand settling after the drag, are
+   ignored. Do not click: the click would reach the application.
 4. The pointer returns where it was. One image `YYYY-MM-DD_HH-MM-SS_scroll.png` is saved,
    put on the clipboard and opened in the editor; no single images are kept.
 
@@ -223,7 +224,9 @@ The first wheel step measures how far one step scrolls; the following steps are 
 two images overlap by about a third of the rectangle. screenshot waits 300 ms after each
 step for the application to redraw. Images are joined only where their rows match exactly.
 If they do not (a video, an animation, a blinking cursor in the rectangle), the capture
-stops there, keeps what fitted and says so; the log has the details. Bars that stay in place
+stops there, keeps what fitted and says so. The log names the offset that came closest and
+how many rows matched there; the two images that did not fit are kept next to the log as
+`scroll-no-overlap-1.png` and `-2.png` (overwritten the next time). Bars that stay in place
 across the full width at the top or bottom of the rectangle appear once.
 
 ## Editor

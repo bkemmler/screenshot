@@ -338,6 +338,7 @@ class Stitcher:
         self.pieces = []  # (image, first row, end row) in order
         self.end = None   # row of self.prev where the joined content ends; None until a step moved
         self.expect = None  # rows moved by the last step; picks among equally good matches
+        self.failed = None  # (previous, new) image when they did not overlap, kept for the log folder
 
     @staticmethod
     def image_of(frame):
@@ -361,8 +362,12 @@ class Stitcher:
         old, cur = self.rows[top:h - bottom], rows[top:h - bottom]
         m = len(old)
         matches = [d for d in range(1, m - max(1, m // 4) + 1) if cur[0] == old[d] and cur[:m - d] == old[d:]]
-        if not matches:
-            log.info("scroll: no overlap (fixed rows top %d, bottom %d, compared %d)", top, bottom, m)
+        if not matches:  # diagnosis only, so the slow count is fine: which offset came closest
+            equal = {d: sum(a == b for a, b in zip(cur, old[d:])) for d in range(1, m)}
+            best = max(equal, key=equal.get)
+            log.info("scroll: no overlap (fixed rows top %d, bottom %d, compared %d); closest offset %d with %d of %d"
+                     " rows equal", top, bottom, m, best, equal[best], m - best)
+            self.failed = (self.prev, new)
             return None
         d = min(matches, key=lambda d: abs(d - self.expect)) if self.expect else matches[0]
         if len(matches) > 1:

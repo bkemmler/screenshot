@@ -201,7 +201,7 @@ def test_the_user_stops_and_keeps_what_was_captured(desk, how):
         desk.app.hotkeys.triggered.emit("scroll")
     else:  # the user moves the mouse during the first wheel step
         wheel = desk.scroll
-        desk.scroll = lambda dx, dy: (wheel(dx, dy), setattr(desk, "pointer", desk.pointer + QtCore.QPoint(30, 0)))
+        desk.scroll = lambda dx, dy: (wheel(dx, dy), setattr(desk, "pointer", desk.pointer + QtCore.QPoint(120, 0)))
         rec.wheel.scroll = desk.scroll
     wait_done(desk)
     assert same(saved(desk), desk.src.copy(0, 0, 100, 60)) and desk.messages == []
@@ -218,12 +218,25 @@ def test_pointer_reported_elsewhere_than_set_still_scrolls(desk, monkeypatch):
     desk.app.editor.hide()
 
 
-def test_no_overlap_stops_with_a_message(desk):
+def test_no_overlap_stops_with_a_message(desk, tmp_path, monkeypatch):
+    monkeypatch.setattr(app_module, "config_dir", lambda: tmp_path)
     desk.UNIT = 70  # one unit scrolls past the whole region
     start(desk)
     wait_done(desk)
     assert same(saved(desk), desk.src.copy(0, 0, 100, 60))
     assert "did not overlap" in desk.messages[0]
+    assert QtGui.QImage(str(tmp_path / "scroll-no-overlap-2.png")).size() == QtCore.QSize(100, 60)
+    desk.app.editor.hide()
+
+
+def test_hand_settling_after_the_drag_does_not_stop(desk):
+    """Log of 2026-12-21: the pointer drifted 9,31 and then 13,36 pixels during the first steps."""
+    wheel, drift = desk.scroll, [QtCore.QPoint(-9, -31), QtCore.QPoint(-13, -36)]
+    desk.scroll = lambda dx, dy: (wheel(dx, dy), drift and setattr(desk, "pointer", desk.pointer + drift.pop(0)))
+    rec = start(desk)
+    rec.wheel.scroll = desk.scroll
+    wait_done(desk)
+    assert desk.offset == 240 and same(saved(desk), desk.src)
     desk.app.editor.hide()
 
 
