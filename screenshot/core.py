@@ -332,9 +332,9 @@ def image_rows(image):
 class Stitcher:
     """F-73: joins images of one region scrolled downward into one tall image. Rows that stay
     in place at the top and bottom (a fixed bar spanning the region) are left out of the
-    comparison and appear once. A new image is only joined where its rows (without the side
-    margins, see image_rows) match the previous image exactly, over at least a quarter of the
-    compared height."""
+    comparison and appear once. A new image is joined where its rows (without the side margins,
+    see image_rows) match the previous image exactly, over at least a quarter of the compared
+    height; failing that, where at least half of the distinct rows agree (see vote)."""
 
     def __init__(self, first):
         self.dpr = first.devicePixelRatio()
@@ -367,6 +367,8 @@ class Stitcher:
         old, cur = self.rows[top:h - bottom], rows[top:h - bottom]
         m = len(old)
         matches = [d for d in range(1, m - max(1, m // 4) + 1) if cur[0] == old[d] and cur[:m - d] == old[d:]]
+        if not matches:
+            matches = self.vote(old, cur)
         if not matches:  # diagnosis only, so the slow count is fine: which offset came closest
             equal = {d: sum(a == b for a, b in zip(cur, old[d:])) for d in range(1, m)}
             best = max(equal, key=equal.get)
@@ -383,6 +385,26 @@ class Stitcher:
         self.pieces.append((new, max(0, self.end - d), h - bottom))  # row `end` of prev is row end-d of new
         self.prev, self.rows, self.end, self.expect = new, rows, h - bottom, d
         return d
+
+    @staticmethod
+    def vote(old, cur):
+        """Second choice when no offset matches exactly (a browser shades the top once scrolled,
+        a hover highlight follows the pointer): every row that occurs once in `old` votes for
+        the offset at which `cur` has it. The winner needs at least a quarter of the height as
+        overlap and half of the distinct rows there; returns [offset] or []."""
+        m, where = len(old), {}
+        for y, r in enumerate(old):
+            where[r] = None if r in where else y  # None: the row repeats (blank lines), no vote
+        votes = {}
+        for y, r in enumerate(cur):
+            if where.get(r) is not None and where[r] > y:
+                votes[where[r] - y] = votes.get(where[r] - y, 0) + 1
+        best = max((d for d in votes if d <= m - max(1, m // 4)), key=votes.get, default=None)
+        if best is None:
+            return []
+        distinct = sum(where[r] is not None for r in old[best:])
+        log.info("scroll: no exact overlap; offset %d has %d of %d distinct rows", best, votes[best], distinct)
+        return [best] if votes[best] * 2 >= distinct and votes[best] >= 4 else []
 
     def height(self):
         if self.end is None:

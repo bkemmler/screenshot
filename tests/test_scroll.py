@@ -78,6 +78,23 @@ def test_a_moving_scrollbar_thumb_at_the_side_does_not_break_the_join(qapp):
     assert same(s.image().copy(4, 0, W - 8, 120), src.copy(4, 0, W - 8, 120))
 
 
+def test_a_shadow_once_scrolled_and_a_hover_highlight_still_join(qapp):
+    src = page(200)
+
+    def browser(top, hover):  # like a browser: a shadow at the top once scrolled, a highlighted row band
+        image = frame(src, top)
+        p = QtGui.QPainter(image)
+        if top:
+            p.fillRect(0, 0, W, 4, QtGui.QColor(0, 0, 0, 60))
+        p.fillRect(0, hover, W, 6, QtGui.QColor(255, 255, 0, 80))
+        p.end()
+        return image
+
+    s = Stitcher(browser(0, 27))
+    assert s.add(browser(30, 27)) == 30  # the band stayed under the pointer while the page moved
+    assert s.add(page(200, seed=99).copy(0, 0, W, H)) is None  # still: something else entirely never joins
+
+
 def test_a_single_image_is_returned_as_it_is(qapp):
     first = frame(page(100), 0)
     s = Stitcher(first)
