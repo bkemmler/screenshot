@@ -8,6 +8,11 @@ Tesseract, delete captures to the trash from the strip),
 a settings dialog, optional autostart and a log
 file, built for all three platforms by GitHub Actions.
 
+![The editor with a frame, an arrow, a number, a text and a blurred column; the strip of recent captures below](docs/images/editor.png)
+
+The pictures in this README show a made-up application, not real data
+(see [README pictures](#readme-pictures)).
+
 ## Download and start
 
 Each release has one file per platform: `screenshot_vX.Y.Z_linux_amd64.AppImage`,
@@ -159,6 +164,8 @@ Every visible top-level window counts, including the desktop background window a
 ## Steps
 
 Steps records a click-by-click sequence of one region:
+
+![Image 2 of 3 of a Steps recording in the editor: a red ring marks the click, the green frame marks a recording](docs/images/steps.png)
 
 1. Press `Ctrl+Alt+S` (or tray > Steps) and drag the region. A red frame appears just
    outside it; the frame is never part of the images, and the applications inside the
@@ -407,6 +414,8 @@ also when you cancel the capture.
 
 Tray > **Settings...** opens it. **Save** applies everything at once, without a restart:
 
+![The settings dialog: capture folder, shortcuts, Steps click mark and autostart](docs/images/settings.png)
+
 | Field | Meaning |
 |---|---|
 | Capture folder | Where captures and Steps folders go; **Browse...** picks a folder. Must be an absolute path (`~` is allowed); it is created if missing. The editor strip switches to the new folder. |
@@ -640,6 +649,19 @@ keeping unknown settings keys, broken files), releasing hotkeys on all three pla
 the autostart entries of all three platforms (written into a temporary folder or a fake
 registry). Real captures, the tray icon, real hotkeys, the real window lists, real click
 listening and a real login with autostart are checked by hand.
+
+## README pictures
+
+The pictures in `docs/images/` come from the real editor and settings dialog, filled with a
+made-up dashboard instead of real captures. After a change to these windows, render them again:
+
+```bash
+uv run python tools/readme-screenshots.py
+```
+
+It runs Qt offscreen (no window, no display needed) and overwrites `docs/images/editor.png`,
+`steps.png` and `settings.png`. The autostart line of the settings dialog is replaced by a
+neutral text, so no path of the machine ends up in a picture.
 
 ## Prototype
 
