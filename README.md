@@ -44,6 +44,15 @@ The builds are **not signed**, so each system asks once for confirmation.
    Allow screenshot in System Settings > Privacy & Security > **Accessibility** and
    > **Input Monitoring**, then quit and restart screenshot. As with Screen Recording, a new
    unsigned version may need the permission again.
+6. **After an update macOS asks again although the switch is on:** the build is signed ad
+   hoc, so macOS ties each permission to one build; the switch shown belongs to the old one.
+   Remove the stale entries and allow again. Either select `screenshot.app` in each of the
+   three lists above and click **−**, or run
+   [`tools/macos-reset-permissions.sh`](tools/macos-reset-permissions.sh) in the Terminal of
+   the Mac: `bash macos-reset-permissions.sh` (optionally with the path of the app). It quits
+   screenshot, resets Screen Recording, Accessibility and Input Monitoring for
+   `one.mqc.screenshot` with `tccutil`, warns if several copies of the app exist, and starts
+   it again; then allow when asked, quit screenshot and start it once more.
 
 **Linux** (X11 only; under Wayland the program shows a message and exits)
 

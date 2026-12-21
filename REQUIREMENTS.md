@@ -383,7 +383,7 @@ after a restart; zoom and keyboard are not logged.
 | No. | Point | Clarification |
 |---|---|---|
 | O-1 | The macOS versions of the client and the colleagues are unknown. For macOS 26 there is a report of captures without window content. | information from the client; test in M2 |
-| O-2 | macOS asks again every month for the Screen Recording permission; Steps also needs the Accessibility permission; permissions can lapse with a new build. | accepted; M2 shows the extent |
+| O-2 | macOS asks again every month for the Screen Recording permission; Steps also needs the Accessibility permission; permissions can lapse with a new build. | accepted; M2 shows the extent. 2026-12-21: confirmed with 1.6.0 (the switch stays on, but belongs to the old build); `tools/macos-reset-permissions.sh` resets the three permissions and starts the app again, not yet run on a Mac |
 | O-3 | Reserving shortcuts on macOS from Python is unchecked. Fallback: listening with `pynput`, then without conflict detection on the Mac. | M2 |
 | O-4 | Company-managed machines can block unsigned programs. | M2 on such a device; if blocked, a decision about certificates |
 | O-5 | Mac and Windows cannot be tested from the development machine; only the client finds errors there. | log file with full error messages (F-52) |
