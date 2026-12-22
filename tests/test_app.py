@@ -396,14 +396,14 @@ def test_delayed_region_selects_then_counts_down(qapp, tmp_path, monkeypatch, ca
     assert c.frame.geometry().adjusted(3, 3, -3, -3) == QtCore.QRect(110, 20, 50, 30)  # around the region
     assert c.windowFlags() & Qt.WindowType.WindowTransparentForInput
     assert c.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus
-    left = c.x()
+    right = c.x() + c.width()  # right-aligned; the width depends on the digit in proportional fonts
     pointer(monkeypatch, 50, 40)
     a.capture("region")  # ignored, like Open editor
     a.capture("editor")
     assert a.selector is None and not a.editor.isVisible() and a.countdown is c
     assert "region ignored: a countdown is running" in caplog.text and "open editor ignored: a countdown" in caplog.text
     c.tick()
-    assert c.text() == "Capture in 1 s" and c.x() == left - 100  # follows the pointer to its screen
+    assert c.text() == "Capture in 1 s" and c.x() + c.width() == right - 100  # follows the pointer to its screen
     screens[1].color = QtGui.QColor("red")  # a menu opened meanwhile
     c.tick()
     assert not c.isVisible() and not c.frame.isVisible() and a.countdown is c  # hidden first, so not in the image
