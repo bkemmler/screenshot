@@ -244,6 +244,35 @@ def test_blur_replaces_the_pixels_in_the_saved_image(ed, tmp_path):
     assert img.pixelColor(100, 70) == stripes(120, 80).pixelColor(100, 70)  # outside unchanged
 
 
+def test_redact_is_drawn_with_its_key_and_leaves_plain_black_also_under_a_later_blur(ed, tmp_path):
+    """F-76"""
+    path = tmp_path / "out" / "2026-12-18_10-00-00_region.png"
+    path.parent.mkdir(parents=True)
+    stripes(120, 80).save(str(path))
+    ed.open_capture(path, None)
+    ed.tool_actions["redact"].trigger()
+    assert ed.tool_actions["redact"].shortcut().toString() == "X" and ed.tool == "redact" and not ed.colour_box.isEnabled() and not ed.size_box.isEnabled()
+    view = ed.view.viewport()
+    start, end = (ed.view.mapFromScene(P(x, y)) for x, y in ((10, 10), (70, 50)))
+    QtTest.QTest.mousePress(view, Qt.MouseButton.LeftButton, pos=start)
+    QtTest.QTest.mouseMove(view, end)
+    QtTest.QTest.mouseRelease(view, Qt.MouseButton.LeftButton, pos=end)
+    (area,) = annotations(ed)
+    assert area.kind == "redact" and ed.stack.undoText() == "Redact"
+    area.set_state((P(0, 0), P(10.4, 10.6), P(69.5, 49.5), None, None))  # fractions: no half-covered edge pixels
+    add_shape(ed, "blur", 0, 0, 119, 79)  # would show blocks of the capture if drawn above
+    img = ed.render()
+    assert {img.pixel(x, y) for x in range(10, 70) for y in range(10, 50)} == {QtGui.QColor("black").rgb()}
+    ed.set_tool("select")
+    area.setSelected(True)
+    ed.delete()
+    assert [i.kind for i in annotations(ed)] == ["blur"]
+    ed.stack.undo()
+    ed.save()
+    assert QtGui.QImage(str(edited_path(path))).pixelColor(30, 30) == QtGui.QColor("black")
+    assert QtGui.QImage(str(path)) == stripes(120, 80)  # F-30: the original stays
+
+
 # --- drawing and cropping ----------------------------------------------------------------------
 
 def test_render_draws_annotations_without_selection_handles(ed, tmp_path):
@@ -945,7 +974,7 @@ def test_down_and_up_move_the_focus_and_a_click_into_the_image_takes_it(ed, tmp_
     assert ed.strip.currentRow() == 1 and opened == [] and ed.strip.hasFocus()
     QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Up)
     assert ed.view.hasFocus() and ed.entry == newest and opened == []
-    for tool in ("select", "frame", "arrow", "text", "number", "blur", "crop"):
+    for tool in ("select", "frame", "arrow", "text", "number", "blur", "redact", "crop"):
         ed.set_tool(tool)
         ed.strip.setFocus()
         QtTest.QTest.mouseClick(ed.view.viewport(), Qt.MouseButton.LeftButton, pos=ed.view.mapFromScene(P(30, 30)))
@@ -1291,7 +1320,7 @@ def test_every_toolbar_button_has_an_icon_and_a_tooltip_with_its_key(ed):
     assert bar.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly and bar.iconSize() == QtCore.QSize(24, 24)
     native = QtGui.QKeySequence.SequenceFormat.NativeText
     buttons = [a for a in bar.actions() if not a.isSeparator() and not isinstance(a, QtWidgets.QWidgetAction)]
-    assert [a.text() for a in buttons] == ["Select", "Frame", "Arrow", "Text", "Number", "Blur", "Crop", "Undo", "Redo",
+    assert [a.text() for a in buttons] == ["Select", "Frame", "Arrow", "Text", "Number", "Blur", "Redact", "Crop", "Undo", "Redo",
                                           "Delete", "Copy", "Copy text", "Save", "Save as", "< Prev", "Next >",
                                           "Always on top", "?"]
     pixels = set()
@@ -1427,6 +1456,11 @@ def test_tesseract_reads_the_capture_without_annotations_cut_to_the_crop(ed, tmp
     assert seen.pixelColor(30, 30).lightness() < 50 and seen.pixelColor(150, 80).lightness() > 200
     assert all(seen.pixelColor(x, y).red() == seen.pixelColor(x, y).green()  # no red frame
                for x in range(0, 200, 3) for y in range(0, 100, 3))
+    add_shape(ed, "redact", 20, 10, 35, 40)  # F-76: the left and the right half of the black square
+    add_shape(ed, "blur", 35, 10, 60, 40)
+    seen = ed.ocr_image()
+    assert all(seen.pixelColor(x, y).lightness() > 200 for x in range(0, 200, 3) for y in range(0, 100, 3))
+    assert ed.image.pixelColor(32, 25) == QtGui.QColor("black")  # the capture itself is untouched
 
 
 def test_a_failing_recognition_is_reported_with_its_stderr(ed_with, tmp_path, monkeypatch, caplog):

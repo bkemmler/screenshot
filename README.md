@@ -253,7 +253,7 @@ image; Copy, Copy text, Save and Save as then only say "No image is open" in the
 
 **Toolbar:** every button shows an icon only (drawn by the program in the theme's text
 colour, the same on all platforms); its tooltip gives the name and the key, e.g. "Frame (R)".
-From left to right: the seven tools, colour and size, Undo, Redo, Delete, Copy, Copy text, Save, Save as,
+From left to right: the eight tools, colour and size, Undo, Redo, Delete, Copy, Copy text, Save, Save as,
 Previous image, the page (e.g. `3 / 6`) and Next image (these three only for a Steps
 recording), Always on top and the key help (`?`).
 
@@ -261,17 +261,24 @@ recording), Always on top and the key help (`?`).
 
 | Tool | Use |
 |---|---|
-| Select (`V`, `Esc`) | Click or rubber-band to select annotations; drag to move; drag the small square handles of a frame, arrow or blur to resize; double-click a text to edit it. |
+| Select (`V`, `Esc`) | Click or rubber-band to select annotations; drag to move; drag the small square handles of a frame, arrow, blur or redacted area to resize; double-click a text to edit it. |
 | Frame (`R`) | Drag a rectangle outline. |
 | Arrow (`A`) | Drag from the tail to the tip. |
 | Text (`T`) | Click and type; click elsewhere to finish. An empty text is dropped. |
 | Number (`N`) | Click to place a numbered circle; the number is one higher than the highest present. |
-| Blur (`B`) | Drag over an area to pixelate it in 16 px blocks. The saved image contains only the blocks, the original pixels cannot be restored from it. |
+| Blur (`B`) | Drag over an area to pixelate it in 16 px blocks. For looks only: text can sometimes be reconstructed from such blocks. Use Redact for anything confidential. |
+| Redact (`X`) | Drag over an area to cover it with opaque black, for passwords, names and other confidential content. See **Redacting** below. |
 | Crop (`C`) | Drag the part to keep; the rest is greyed out on screen and left out when saving. |
 
 Colour (six fixed colours) and size (three line widths for Frame and Arrow, three font sizes
 for Text and Number) are chosen in the toolbar per tool and remembered. With annotations
-selected, the choice changes them instead. Blur and Crop have no style.
+selected, the choice changes them instead. Blur, Redact and Crop have no style.
+
+**Redacting:** a black area can be moved, resized and deleted until another image is shown; in
+the saved and the copied image it is plain black, nothing below it is left. The **original
+capture stays unredacted**: the file without `_edited` in the capture folder, and the clipboard
+right after the capture. So pass on only the `…_edited.png`, or press Copy first. Frames,
+arrows, texts and numbers are drawn above a redacted area; delete them if they are confidential.
 
 **Keys:** `F1` or the `?` button at the end of the toolbar shows all keys in a small window,
 with the global shortcuts as currently set in the settings; `F1`, `Esc` or a click closes it.
@@ -339,7 +346,7 @@ Steps images are never put on the clipboard.
 **Copy text** (`Ctrl+T`, the button with a T in a frame next to Copy): recognises the text of
 the image shown and puts it on the clipboard as plain text, with the line breaks of the
 image; empty lines at the start and the end are left out. It reads the capture without
-your annotations (a blurred area is read too), the whole image or only the crop; for a Steps
+your annotations and leaves out what lies under Blur and Redact, the whole image or only the crop; for a Steps
 recording the image shown. Nothing needs to be installed: Tesseract 5.5.4 comes with
 screenshot (Python package `tesserocr`, also when run from source), the German and English
 language data (`tessdata_fast` 4.1.0) lie in `screenshot/tessdata/`. Both languages are
@@ -608,10 +615,10 @@ The Linux build pulls in `evdev` (a dependency of `pynput`, unused by screenshot
 - Editor: line widths and font sizes are in image pixels, so on a HiDPI capture they look
   thinner on screen than on a 100 % capture. Small images are shown at 100 % when fitted,
   never enlarged; zoom in to see them larger. The selection handles are sized in image
-  pixels too, so they grow with the zoom. Text and Number are resized with the size list, not with handles; frames and blur areas
+  pixels too, so they grow with the zoom. Text and Number are resized with the size list, not with handles; frames, blur and redacted areas
   have handles on two opposite corners only.
-- Editor: blur uses fixed 16 px blocks; very large text (above about 40 px) may stay
-  guessable. Blur pixelates the captured image only; an annotation under a blur area is
+- Editor: blur uses fixed 16 px blocks; very large text (above about 40 px) stays
+  guessable, smaller text can sometimes be reconstructed (use Redact). Blur pixelates the captured image only; an annotation under a blur area is
   hidden by it, not pixelated.
 - Settings: changing the shortcuts releases the old ones for a moment before the new ones
   are reserved; if one new combination fails, all shortcuts go back to the previous ones
@@ -638,7 +645,7 @@ bars, the height limit and HiDPI; the flow with a faked wheel, pointer and `Esc`
 step size, the end, stopping by `Esc`, hotkey and click, mouse moves that only put the pointer
 back, the refused low rectangle), the
 tray icon click, and the editor (all tools driven with
-simulated mouse and keys, undo/redo, blur, crop, saving rules, Steps paging, strip with
+simulated mouse and keys, undo/redo, blur, redact, crop, saving rules, Steps paging, strip with
 click, `Enter` and `Space`, strip pages with their triangles and arrow keys, settings memory, Open editor with and without captures and while
 capturing, zoom keys and wheel, middle-button panning, drawing while zoomed, strip sizes
 and their fallback, `F6` / `Esc` / `Home` / `End`, the focus frame colour as actually

@@ -26,7 +26,8 @@ MAX_ZOOM = 8.0
 OCR_TIMEOUT = 30000  # ms
 CAPTURE_NAME = re.compile(r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_((region|window|fullscreen|scroll)(_\d+)?\.png|steps(_\d+)?)")
 TOOLS = [("select", "Select", "V"), ("frame", "Frame", "R"), ("arrow", "Arrow", "A"), ("text", "Text", "T"),
-         ("number", "Number", "N"), ("blur", "Blur", "B"), ("crop", "Crop", "C")]
+         ("number", "Number", "N"), ("blur", "Blur", "B"), ("redact", "Redact", "X"), ("crop", "Crop", "C")]
+AREAS = ("blur", "redact")  # they hide what is below: hit on their whole area, no colour or size
 LIGHT = {"#ffd400", "#ffffff"}  # palette colours that need black digits on a number marker
 ARROWS = {Qt.Key.Key_Left: -1, Qt.Key.Key_Right: 1, Qt.Key.Key_Up: 0, Qt.Key.Key_Down: 0}
 # F-64: the area with the focus gets a 2 px frame in the blue of the app icon; the other keeps a
@@ -73,6 +74,7 @@ ICONS = {
     "Text": [("line", 6, 5, 18, 5), ("line", 12, 5, 12, 19), ("line", 9, 19, 15, 19)],
     "Number": [("circle", 12, 12, 9), ("line", 10, 9, 13, 7, 13, 17), ("line", 10, 17, 16, 17)],
     "Blur": [("rect", 4, 4, 16, 16), *(("box", 4 + 4 * c, 4 + 4 * r, 4, 4) for r in range(4) for c in range(4) if (r + c) % 2)],
+    "Redact": [("rect", 4, 4, 16, 16), ("box", 4, 9, 16, 6)],
     "Crop": [("line", 7, 2, 7, 17, 22, 17), ("line", 2, 7, 17, 7, 17, 22)],
     "Undo": [("line", 8, 9, 13, 9), ("arc", 8, 9, 10, 10, 90, -180), ("line", 13, 19, 8, 19), ("fill", 3, 9, 9, 4, 9, 14)],
     "Redo": "Undo",
@@ -184,8 +186,9 @@ def write_image(image, path):
 
 def pixelate(image, rect, block=BLOCK):
     """Coarse pixelation of the part `rect` (QRect, image pixels) of `image` (F-21): each block
-    becomes one average colour, so the text below cannot be recovered. Returns the pixelated
-    part and the rect it covers (`rect` cut to the image)."""
+    becomes one average colour. For looks only: text can sometimes be reconstructed from the
+    blocks, Redact (F-76) is for confidential content. Returns the pixelated part and the rect
+    it covers (`rect` cut to the image)."""
     rect = rect.intersected(image.rect())
     if rect.isEmpty():
         return QtGui.QImage(), rect
@@ -232,7 +235,7 @@ class Command(QtGui.QUndoCommand):
 # Every annotation has `kind` and `state()` / `set_state()`; the state ends with colour and size.
 
 class Shape(QtWidgets.QGraphicsItem):
-    """Frame, arrow, blur (or the crop outline while dragging) from p1 to p2 in item
+    """Frame, arrow, blur, redact (or the crop outline while dragging) from p1 to p2 in item
     coordinates. Selected, it shows a handle at both points; dragging one resizes (F-22)."""
 
     def __init__(self, editor, kind, p1, p2, colour=None, size=None):
@@ -242,7 +245,9 @@ class Shape(QtWidgets.QGraphicsItem):
         self.setFlags(QtWidgets.QGraphicsItem.GraphicsItemFlag.ItemIsMovable
                       | QtWidgets.QGraphicsItem.GraphicsItemFlag.ItemIsSelectable
                       | QtWidgets.QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges)
-        self.setZValue(0 if kind == "blur" else 1)  # frames and arrows stay visible over a blur
+        # frames and arrows stay visible over a blur; a blur shows blocks of the capture itself, so
+        # over a redacted area it would uncover them (F-76)
+        self.setZValue({"blur": 0, "redact": 0.5}.get(kind, 1))
 
     def state(self):
         return (self.pos(), QtCore.QPointF(self.p1), QtCore.QPointF(self.p2), self.colour, self.size)
@@ -264,6 +269,10 @@ class Shape(QtWidgets.QGraphicsItem):
     def rect(self):
         return QtCore.QRectF(self.p1, self.p2).normalized()
 
+    def pixels(self):
+        """The whole image pixels a blur or redact covers."""
+        return self.mapRectToScene(self.rect()).toAlignedRect()
+
     def boundingRect(self):
         pad = self.editor.handle_r * 2 + (self.size or 1) * 3 + 8
         return self.rect().adjusted(-pad, -pad, pad, pad)
@@ -275,7 +284,7 @@ class Shape(QtWidgets.QGraphicsItem):
             path.lineTo(self.p2)
         else:
             path.addRect(self.rect())
-        if self.kind != "blur":  # frame and arrow are hit on their line only, with some tolerance
+        if self.kind not in AREAS:  # frame and arrow are hit on their line only, with some tolerance
             stroker = QtGui.QPainterPathStroker()
             stroker.setWidth((self.size or 1) + 2 * self.editor.handle_r)
             path = stroker.createStroke(path)
@@ -287,9 +296,11 @@ class Shape(QtWidgets.QGraphicsItem):
 
     def paint(self, p, _option, _widget=None):
         if self.kind == "blur":
-            part, rect = pixelate(self.editor.image, self.mapRectToScene(self.rect()).toAlignedRect())
+            part, rect = pixelate(self.editor.image, self.pixels())
             if not part.isNull():
                 p.drawImage(self.mapRectFromScene(QtCore.QRectF(rect)), part)
+        elif self.kind == "redact":
+            p.fillRect(self.mapRectFromScene(QtCore.QRectF(self.pixels())), Qt.GlobalColor.black)
         elif self.kind == "crop":
             p.setPen(QtGui.QPen(Qt.GlobalColor.white, 0))
             p.drawRect(self.rect())
@@ -304,8 +315,9 @@ class Shape(QtWidgets.QGraphicsItem):
             else:
                 self.paint_arrow(p, colour)
         if self.isSelected():
-            if self.kind == "blur":
-                p.setPen(QtGui.QPen(Qt.GlobalColor.black, 0, Qt.PenStyle.DashLine))
+            if self.kind in AREAS:
+                p.setPen(QtGui.QPen(Qt.GlobalColor.black if self.kind == "blur" else Qt.GlobalColor.white, 0,
+                                    Qt.PenStyle.DashLine))
                 p.drawRect(self.rect())
             p.setPen(QtGui.QPen(Qt.GlobalColor.black, 0))
             p.setBrush(Qt.GlobalColor.white)
@@ -1358,9 +1370,16 @@ class Editor(QtWidgets.QMainWindow):
         self.statusBar().showMessage("Copied to the clipboard", 5000)
 
     def ocr_image(self):
-        """F-70: what Tesseract reads: the capture without annotations, cut to the crop, at twice
-        its size (measured: better on 8 to 11 pt screen text, never worse)."""
-        image = self.image.copy(self.crop.toAlignedRect())
+        """F-70: what Tesseract reads: the capture without annotations, but with the areas under Blur
+        and Redact left empty (F-76), cut to the crop, at twice its size (measured: better on 8 to
+        11 pt screen text, never worse)."""
+        image = self.image.convertToFormat(QtGui.QImage.Format.Format_RGB32)
+        p = QtGui.QPainter(image)
+        for i in self.scene.items():
+            if i is not self.background and i.kind in AREAS:
+                p.fillRect(i.pixels(), Qt.GlobalColor.white)
+        p.end()
+        image = image.copy(self.crop.toAlignedRect())
         return image.scaled(image.size() * 2, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
 
     def copy_text(self):
