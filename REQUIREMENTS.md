@@ -66,7 +66,7 @@ step recorder, and none combines scrolling capture, video and an editor on Linux
 | No. | Requirement | Status | Note |
 |---|---|---|---|
 | F-20 | Tools: frame (rectangle), arrow, caption (text), number (numbered marker, counts up by itself), blur, crop. | ✅ approved | M4 |
-| F-21 | Blur pixelates the area coarsely instead of softening it, so that text cannot be recovered. | ✅ approved | M4 |
+| F-21 | Blur pixelates the area coarsely instead of softening it. It is for looks: pixelated text can sometimes be reconstructed, for confidential content there is Redact (F-76; corrected on 2026-12-22, before: "so that text cannot be recovered"). | ✅ approved | M4 |
 | F-22 | Annotations stay movable, resizable and deletable while editing. | ✅ approved | M4 |
 | F-23 | Undo and redo for all editing steps. | ✅ approved | M4 |
 | F-24 | Per tool: colour from a fixed palette and line width or font size. The last choice is remembered. | ✅ approved | M4 |
@@ -150,7 +150,24 @@ Agreed with the client on 2026-12-21.
 |---|---|---|---|
 | F-73 | **Scrolling capture:** a new global shortcut `Ctrl+Alt+L` (changeable in the settings dialog, listed in the key help) and a tray entry "Scrolling". The user drags a rectangle as for Region, covering only the scrolling content; a rectangle lower than 50 pixels is refused with a message. The capture starts from what is visible: the program moves the mouse pointer to the middle of the rectangle and scrolls down with synthesized mouse wheel steps, waits 300 ms after each step and joins the images where they overlap. The step size is measured after the first step so that two images overlap by at least a third of the rectangle. Afterwards the pointer goes back where it was. During the capture a thin red frame lies outside the rectangle with the hint "Scrolling… Esc or click stops"; nothing covers the rectangle. The capture ends when the image no longer changes, at 20,000 pixels height, with `Esc` or with any mouse button (the click also reaches the application; the capture stops before its next image); what was captured so far is kept. Moving the mouse does not stop it: before each wheel step the pointer is put back into the middle (changed in 1.7.1; agreed first: a move of more than 20, then 100 pixels stopped). macOS without Input Monitoring: only a log line, a click cannot stop then. If two images do not overlap (video, animation), the capture stops there, keeps what matched, says so and writes the details to the log; nothing is joined unchecked. Result: `YYYY-MM-DD_HH-MM-SS_scroll.png` in the capture folder, in the clipboard, opened in the editor and listed in the strip; no single images, no mouse pointer. While Steps records, the shortcut is ignored like the other capture shortcuts. Linux (X11), macOS, Windows; macOS without the Accessibility permission: a message, and only the visible rectangle is saved. | ✅ Linux (1.7.1, approved by the client on 2026-12-21); macOS and Windows open | added 2026-12-21 (1.7.0, Claude Opus 5.5) |
 
-### 3.11 README pictures
+### 3.11 Extensions of version 1.8
+
+Agreed with the client on 2026-12-22 (/grill-me, Q1 to Q19). For all five: the tray order is
+Region, Delayed region, Repeat last region, Region as text, Window, Fullscreen, Steps,
+Scrolling, Open editor, without a submenu; the left click on the tray icon stays Region
+(F-45). The three new global shortcuts can be changed in the settings dialog (F-41) and are
+ignored during Steps and Scrolling like the other capture shortcuts. Redact and Paste each get
+an icon of their own and a line in the key help.
+
+| No. | Requirement | Status | Note |
+|---|---|---|---|
+| F-74 | **Region as text** (`Ctrl+Alt+O`): the user drags a region as for F-01; its recognised text (F-70, F-71) goes to the clipboard. No image is saved and no editor opens; an editor that was open before comes back. A tray message gives the number of characters. No text, an error or the 30-second limit: only a message, the clipboard stays unchanged. The temporary image is deleted right after the recognition; the text is never logged. | ⬜ open | added 2026-12-22 |
+| F-75 | **Delayed region** (`Ctrl+Alt+D`): a countdown runs, then the screen freezes and the user drags the region in the frozen image, so open menus and tooltips can be captured. Whole seconds from 1 to 30, default 5, in the settings dialog. A small countdown stands at the bottom right of the screen with the pointer; it takes no focus, lets clicks through and is not in the image. The editor is hidden when the countdown starts. Other capture shortcuts are ignored until the end; the same shortcut cancels (not `Esc`, which would close the menu) and brings the editor back. If an open menu blocks the selection, the whole screen is captured and opened in the editor for cropping. | ⬜ open | added 2026-12-22 |
+| F-76 | **Redact** (`X`): a tool of its own next to Blur that covers an area with opaque black, without colour or size, movable, resizable and deletable. "Copy text" leaves out what lies under Redact and Blur (changes F-70). Blur is for looks, Redact for confidential content (corrects F-21: pixelated text can sometimes be reconstructed). The README says that the original in the folder and in the clipboard stays unredacted: pass on only `…_edited.png`, or press "Copy" first. | ⬜ open | added 2026-12-22 |
+| F-77 | **Repeat last region** (`Ctrl+Alt+G`): captures the same area again at once, then like Region (`…_region.png`, clipboard, editor). The area is stored in the settings file and survives a restart; only Region and Delayed region are remembered. If there is none yet or it no longer fits its screen: a message, then the normal selection. | ⬜ open | added 2026-12-22 |
+| F-78 | **Paste** (`Ctrl+V` or the toolbar button "Paste" next to "Copy"): opens an image from the clipboard, or an image file copied in the file manager, as a new capture `YYYY-MM-DD_HH-MM-SS_paste.png` that the strip lists. Open annotations are saved first (F-36); the clipboard stays unchanged. Without an image: only a message in the status bar. While a caption is edited, `Ctrl+V` pastes text into it. No dialog for opening files. | ⬜ open | added 2026-12-22 |
+
+### 3.12 README pictures
 
 | No. | Requirement | Status | Note |
 |---|---|---|---|
@@ -160,14 +177,9 @@ Agreed with the client on 2026-12-21.
 
 Planned for later, order not decided yet:
 
-- **Capture mode "Region as text":** own shortcut, drag a region, the recognised text goes
-  straight to the clipboard, no image is saved (follows F-70).
-
-- **Scrolling capture:** automatic by mouse wheel with stitching, plus a manual mode as a
-  fallback. A separate prototype before implementation.
+- **Scrolling capture, manual mode:** the user scrolls, the program joins (fallback for F-73).
 - **Video:** region or whole screen as MP4, without sound.
 - File name scheme in the settings.
-- Capture with a delay.
 - Export of a Steps recording as instructions (PDF, Word, HTML).
 - Regions across several screens.
 
