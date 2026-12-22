@@ -267,8 +267,8 @@ def test_grab_logs_what_a_blank_capture_needs(qapp, caplog):
 def test_tray_menu_offers_all_modes(qapp, tmp_path, monkeypatch):
     a = make_app(tmp_path, monkeypatch)
     labels = [act.text() for act in a.menu.actions() if act.text()]
-    assert labels[:8] == ["Region\tCtrl+Alt+R", "Repeat last region\tCtrl+Alt+G", "Region as text\tCtrl+Alt+O",
-                          "Window\tCtrl+Alt+W", "Fullscreen\tCtrl+Alt+F", "Steps\tCtrl+Alt+S",
+    assert labels[:9] == ["Region\tCtrl+Alt+R", "Delayed region\tCtrl+Alt+D", "Repeat last region\tCtrl+Alt+G",
+                          "Region as text\tCtrl+Alt+O", "Window\tCtrl+Alt+W", "Fullscreen\tCtrl+Alt+F", "Steps\tCtrl+Alt+S",
                           "Scrolling\tCtrl+Alt+L", "Open editor\tCtrl+Alt+E"]
 
 
@@ -374,6 +374,78 @@ def test_repeat_last_region(qapp, tmp_path, monkeypatch):
     assert "no longer fits" in messages[1]
     QtTest.QTest.keyClick(a.selector, Qt.Key.Key_Escape)
     assert len(list((tmp_path / "again").iterdir())) == 1
+
+
+# --- delayed region (F-75) ------------------------------------------------------------------
+
+def test_delayed_region_counts_down_and_selects(qapp, tmp_path, monkeypatch, caplog):
+    caplog.set_level("INFO", "screenshot")
+    two_screens(monkeypatch)
+    pointer(monkeypatch, 50, 40)
+    a = make_app(tmp_path, monkeypatch)
+    a.settings["delay"] = 2
+    a.capture("editor")
+    a.hotkeys.triggered.emit("delay")
+    c = a.countdown
+    assert not a.editor.isVisible() and c.isVisible() and c.text() == "Capture in 2 s" and a.selector is None
+    assert c.windowFlags() & Qt.WindowType.WindowTransparentForInput
+    assert c.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus
+    left = c.x()
+    pointer(monkeypatch, 150, 40)
+    a.capture("region")  # ignored, like Open editor
+    a.capture("editor")
+    assert a.selector is None and not a.editor.isVisible() and a.countdown is c
+    assert "region ignored: a countdown is running" in caplog.text and "open editor ignored: a countdown" in caplog.text
+    c.tick()
+    assert c.text() == "Capture in 1 s" and c.x() == left + 100  # follows the pointer to its screen
+    c.tick()
+    assert not c.isVisible() and a.selector is None  # hidden first, so it is not in the image
+    wait_for(lambda: a.selector is not None, 3000)
+    assert a.countdown is None and a.selector.screen_.x == 100
+    select(a.selector, 10, 20, 60, 50)
+    files = list((tmp_path / "out").iterdir())
+    assert len(files) == 1 and files[0].name.endswith("_region.png") and a.editor.isVisible()
+    assert a.settings["last_region"] == {"screen": "fake100", "rect": [10, 20, 50, 30]}  # F-77
+    a.editor.hide()
+
+
+def test_delayed_region_is_cancelled_by_its_own_shortcut(qapp, tmp_path, monkeypatch):
+    a = make_app(tmp_path, monkeypatch)
+    a.capture("editor")
+    a.capture("delay")
+    c = a.countdown
+    a.capture("delay")
+    assert a.countdown is None and not c.isVisible() and not c.timer.isActive() and a.editor.isVisible()
+    a.editor.hide()
+
+
+def test_delayed_region_with_an_open_menu_captures_the_screen(qapp, tmp_path, monkeypatch):
+    a = make_app(tmp_path, monkeypatch)
+    messages = tray_messages(a, monkeypatch)
+    monkeypatch.setattr(app_module, "mouse_free", lambda overlay: False)
+    a.capture("delay")
+    a.countdown.cancel()  # not 5 seconds
+    a.countdown_done()
+    files = list((tmp_path / "out").iterdir())
+    assert len(files) == 1 and files[0].name.endswith("_fullscreen.png")
+    assert QtGui.QImage(str(files[0])).size() == qapp.primaryScreen().size()
+    assert a.selector is None and a.editor.isVisible() and "open menu" in messages[0]
+    assert not any(isinstance(w, app_module.RegionSelector) and w.isVisible() for w in qapp.topLevelWidgets())
+    assert a.settings["last_region"] is None
+    a.editor.hide()
+
+
+def test_an_open_menu_is_detected_by_the_x11_grab(monkeypatch):
+    calls = []
+
+    def overlay(free):
+        handle = types.SimpleNamespace(setMouseGrabEnabled=lambda on: (calls.append(on), free)[1])
+        return types.SimpleNamespace(windowHandle=lambda: handle)
+    monkeypatch.setattr(app_module.QtGui.QGuiApplication, "platformName", staticmethod(lambda: "xcb"))
+    assert app_module.mouse_free(overlay(True)) and calls == [True, False]  # released again
+    assert not app_module.mouse_free(overlay(False))
+    monkeypatch.setattr(app_module.QtGui.QGuiApplication, "platformName", staticmethod(lambda: "windows"))
+    assert app_module.mouse_free(None)
 
 
 # --- window mode (F-02) ---------------------------------------------------------------------
@@ -883,7 +955,7 @@ class ReservingHotkeys(QtCore.QObject):
 
 
 NEW_KEYS = {"region": "Ctrl+Shift+1", "window": "Ctrl+Shift+2", "fullscreen": "Ctrl+Shift+3", "steps": "Ctrl+Shift+4",
-            "scroll": "Ctrl+Shift+6", "editor": "Ctrl+Shift+5", "text": "Ctrl+Shift+7", "last": "Ctrl+Shift+8"}
+            "scroll": "Ctrl+Shift+6", "editor": "Ctrl+Shift+5", "text": "Ctrl+Shift+7", "last": "Ctrl+Shift+8", "delay": "Ctrl+Shift+9"}
 
 
 @pytest.fixture
@@ -905,7 +977,7 @@ def settings_app(qapp, tmp_path, monkeypatch):
 
 
 def apply(a, tmp_path, keys=None):
-    return a.apply_settings(str(tmp_path / "new"), keys or NEW_KEYS, {"ring": False, "number": True}, False)
+    return a.apply_settings(str(tmp_path / "new"), keys or NEW_KEYS, 7, {"ring": False, "number": True}, False)
 
 
 def test_tray_has_settings_and_own_icon(settings_app):
@@ -921,8 +993,8 @@ def test_changed_shortcuts_work_at_once_and_are_stored(settings_app, tmp_path):
     a = settings_app
     assert apply(a, tmp_path) == []
     assert ReservingHotkeys.active == NEW_KEYS and a.settings["hotkeys"] == NEW_KEYS
-    assert [act.text() for act in a.menu.actions()][:8] == [
-        "Region\tCtrl+Shift+1", "Repeat last region\tCtrl+Shift+8", "Region as text\tCtrl+Shift+7", "Window\tCtrl+Shift+2", "Fullscreen\tCtrl+Shift+3",
+    assert [act.text() for act in a.menu.actions()][:9] == [
+        "Region\tCtrl+Shift+1", "Delayed region\tCtrl+Shift+9", "Repeat last region\tCtrl+Shift+8", "Region as text\tCtrl+Shift+7", "Window\tCtrl+Shift+2", "Fullscreen\tCtrl+Shift+3",
         "Steps\tCtrl+Shift+4", "Scrolling\tCtrl+Shift+6", "Open editor\tCtrl+Shift+5"]
     a.hotkeys.triggered.emit("region")  # the new object is connected
     assert a.selector is not None
@@ -930,6 +1002,7 @@ def test_changed_shortcuts_work_at_once_and_are_stored(settings_app, tmp_path):
     data = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
     assert data["editor"] == {"always_on_top": True} and data["future"] == [1, "ä"]  # unknown keys survive
     assert data["hotkeys"] == {"later": "F9", **NEW_KEYS}
+    assert data["delay"] == a.settings["delay"] == 7  # F-75
     assert data["capture_dir"] == str(tmp_path / "new") and data["steps"] == {"ring": False, "number": True}
 
 
@@ -951,7 +1024,7 @@ def test_invalid_values_change_nothing(settings_app, tmp_path):
     a = settings_app
     before = (tmp_path / "settings.json").read_text(encoding="utf-8")
     errors = a.apply_settings("relative/dir", {**NEW_KEYS, "region": "Ctrl+Bogus+R", "steps": "ctrl+shift+2"},
-                              {"ring": True, "number": True}, False)
+                              5, {"ring": True, "number": True}, False)
     assert len(errors) == 3
     assert "must be an absolute path" in errors[0] and "Region: 'Ctrl+Bogus+R' is not a valid" in errors[1]
     assert "Window and Steps have the same shortcut" in errors[2]
@@ -994,11 +1067,13 @@ def test_dialog_saves_and_stays_open_on_errors(settings_app, tmp_path):
     d.keys["editor"].setText("Ctrl+Alt+E")
     d.keys["window"].setText("Ctrl+Alt+Q")
     d.number.setChecked(False)
+    assert d.delay.value() == 5
+    d.delay.setValue(99)  # F-75: the field stops at 30
     d.folder.setText(str(tmp_path / "pics"))
     d.accept()
     assert not d.isVisible()
     assert a.settings["hotkeys"]["window"] == "Ctrl+Alt+Q" and a.settings["steps"]["number"] is False
-    assert a.out == tmp_path / "pics"
+    assert a.out == tmp_path / "pics" and a.settings["delay"] == 30
 
 
 def test_autostart_entry_follows_the_checkbox(settings_app, tmp_path, monkeypatch):
@@ -1007,7 +1082,7 @@ def test_autostart_entry_follows_the_checkbox(settings_app, tmp_path, monkeypatc
     monkeypatch.setattr(app_module.autostart, "program", lambda: exe)
     entry = tmp_path / "config" / "autostart" / "screenshot.desktop"
     keys = dict(a.settings["hotkeys"])
-    assert a.apply_settings(str(tmp_path), keys, {"ring": True, "number": True}, True) == []
+    assert a.apply_settings(str(tmp_path), keys, 5, {"ring": True, "number": True}, True) == []
     assert f'Exec="{exe}"' in entry.read_text(encoding="utf-8")
     a.open_settings()
     assert a.dialog.autostart.isChecked() and "starts this program" in a.dialog.autostart_state.text()
@@ -1017,7 +1092,7 @@ def test_autostart_entry_follows_the_checkbox(settings_app, tmp_path, monkeypatc
     assert a.dialog.autostart.isChecked() and "not this program" in a.dialog.autostart_state.text()
     a.dialog.accept()  # saving points it here again
     assert f'Exec="{exe}"' in entry.read_text(encoding="utf-8")
-    assert a.apply_settings(str(tmp_path), keys, {"ring": True, "number": True}, False) == []
+    assert a.apply_settings(str(tmp_path), keys, 5, {"ring": True, "number": True}, False) == []
     assert not entry.exists()
 
 

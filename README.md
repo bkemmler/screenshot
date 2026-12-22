@@ -91,7 +91,7 @@ uv run python -m screenshot
 ```
 
 A tray icon appears (a blue square with white corners and a red dot); its menu offers
-Region, Repeat last region, Region as text, Window, Fullscreen, Steps (Stop steps while recording), Scrolling and Open editor, each with
+Region, Delayed region, Repeat last region, Region as text, Window, Fullscreen, Steps (Stop steps while recording), Scrolling and Open editor, each with
 its current hotkey, then Settings..., the version number and Quit. The program keeps running in the
 background until you choose Quit (or press `Ctrl+C` in the terminal). A left click on the
 tray icon starts Region, as the menu entry does (about 0.4 s later; a double click starts
@@ -104,7 +104,8 @@ offered when running from source, see [Autostart](#autostart).
 | Default | Action |
 |---|---|
 | `Ctrl+Alt+R` | Region: drag a rectangle on the frozen screen image. With several screens the frozen image follows the pointer: the screen it enters freezes at that moment, the one it leaves runs live again (and freezes anew when the pointer returns). While the mouse button is held the screen does not change, so a selection lies within one screen. `Esc` or right click cancels. |
-| `Ctrl+Alt+G` | Repeat last region: captures the area of the last Region capture again at once, then like Region (saved as `_region.png`, clipboard, editor). The area survives a restart; Region as text, Steps and Scrolling do not change it. If there is none yet, or it no longer fits its screen (lower resolution, screen unplugged), a message says so and the normal selection starts. |
+| `Ctrl+Alt+D` | Delayed region: for menus, tooltips and other things that disappear on a key press. A countdown (5 seconds, 1 to 30 in the [settings](#settings-dialog)) runs at the bottom right of the screen with the pointer; it takes no focus, lets clicks through and is not in the image. Meanwhile open what you want to capture. At 0 the screen freezes and you drag the rectangle in the frozen image, as for Region. `Ctrl+Alt+D` again during the countdown cancels it (`Esc` does not, it belongs to the open menu). On Linux an open menu can block the mouse; then the whole screen is captured at once, a tray message says so, and you crop it in the editor. |
+| `Ctrl+Alt+G` | Repeat last region: captures the area of the last Region or Delayed region capture again at once, then like Region (saved as `_region.png`, clipboard, editor). The area survives a restart; Region as text, Steps and Scrolling do not change it. If there is none yet, or it no longer fits its screen (lower resolution, screen unplugged), a message says so and the normal selection starts. |
 | `Ctrl+Alt+O` | Region as text: select as for Region; the text in it (German and English) goes to the clipboard. No image is saved and no editor opens; an editor that was open comes back. A tray message gives the number of characters; if there is no text, or the recognition fails or takes longer than 30 seconds, only a message appears and the clipboard stays as it was. The recognition is the one of [Copy text](#editor); its temporary image is deleted right after, and the text is never logged. |
 | `Ctrl+Alt+W` | Window: all screens freeze and dim; the window under the pointer is undimmed with a red border, click it to capture it including its title bar. `Esc` or right click cancels. |
 | `Ctrl+Alt+F` | Fullscreen: with one screen, captured at once. With several, all screens freeze and dim; the one under the pointer shows a red border, click it to capture it. `Esc` or right click cancels. |
@@ -115,7 +116,7 @@ offered when running from source, see [Autostart](#autostart).
 On macOS `Ctrl` is the Control key and `Alt` the Option key, so the defaults are
 `Control+Option+R` for Region, `Control+Option+O` for Region as text, and so on.
 
-While a selection is open, a Steps recording or a scrolling capture runs, other capture
+While a selection is open, a countdown, a Steps recording or a scrolling capture runs, other capture
 hotkeys and menu entries are ignored (logged as `... ignored: ...`; during a Steps recording
 a tray message says so). The Steps hotkey still stops the recording, the Scrolling hotkey
 the scrolling capture. Open editor is ignored then as well (logged as
@@ -423,7 +424,7 @@ enough again.
 
 **Always on top:** toolbar toggle, off by default, remembered in the settings file.
 
-While a capture runs (selection overlay or the capture itself) and during a whole Steps
+While a capture runs (countdown, selection overlay or the capture itself) and during a whole Steps
 recording, the editor is hidden so it is not part of the image; it comes back afterwards,
 also when you cancel the capture.
 
@@ -436,7 +437,8 @@ Tray > **Settings...** opens it. **Save** applies everything at once, without a 
 | Field | Meaning |
 |---|---|
 | Capture folder | Where captures and Steps folders go; **Browse...** picks a folder. Must be an absolute path (`~` is allowed); it is created if missing. The editor strip switches to the new folder. |
-| Region / Repeat last region / Region as text / Window / Fullscreen / Steps / Scrolling / Open editor shortcut | Typed as text, e.g. `Ctrl+Alt+R` (format see [Settings and log](#settings-and-log)). |
+| Region / Delayed region / Repeat last region / Region as text / Window / Fullscreen / Steps / Scrolling / Open editor shortcut | Typed as text, e.g. `Ctrl+Alt+R` (format see [Settings and log](#settings-and-log)). |
+| Countdown of Delayed region | Whole seconds, 1 to 30. |
 | Steps click mark | Ring around the click and step number, independently. A recording already running keeps its mark. |
 | Autostart | Start screenshot when you log in, see [Autostart](#autostart). |
 
@@ -448,7 +450,7 @@ are text fields on purpose: pressing a combination that screenshot has reserved 
 trigger a capture instead of reaching the field.
 
 Invalid values (relative folder, unknown key, the same shortcut twice) change nothing. The
-dialog writes only `capture_dir`, `hotkeys` and `steps` into `settings.json` and keeps every
+dialog writes only `capture_dir`, `hotkeys`, `delay` and `steps` into `settings.json` and keeps every
 other entry (the editor's, the last region, and keys of newer versions). If `settings.json` cannot be read
 (broken by hand), it is **not** overwritten: the changes apply until Quit and a message
 says the file has to be fixed or deleted. Errors are logged with the full message.
@@ -506,9 +508,11 @@ an update:
 ```json
 {
   "capture_dir": "/home/you/Pictures/screenshot",
+  "delay": 5,
   "last_region": null,
   "hotkeys": {
     "region": "Ctrl+Alt+R",
+    "delay": "Ctrl+Alt+D",
     "last": "Ctrl+Alt+G",
     "text": "Ctrl+Alt+O",
     "window": "Ctrl+Alt+W",
@@ -533,7 +537,8 @@ an update:
 ```
 
 - `capture_dir`: absolute path, `~` is allowed.
-- `last_region`: written by Region for Repeat last region, e.g.
+- `delay`: countdown of Delayed region in whole seconds, `1` to `30`.
+- `last_region`: written by Region and Delayed region for Repeat last region, e.g.
   `{"screen": "DP-1", "rect": [100, 200, 640, 360]}`: the screen's name and the area on it
   (x, y, width, height from the screen's top left corner, before scaling).
 - `steps.ring` / `steps.number`: `true` or `false`; switch the click ring and the step
@@ -545,7 +550,7 @@ an update:
   image pixels (`2`, `4`, `8`) for frame and arrow, a font size in image pixels (`16`, `24`,
   `36`) for text and number.
 - Entries missing from an older file (e.g. `window`, `steps` from version 0.2, `editor`
-  from 0.3, the `editor` hotkey and `strip` from 1.1, the `scroll` hotkey from 1.7, the `last` and `text` hotkeys from 1.8) use their defaults; the file itself
+  from 0.3, the `editor` hotkey and `strip` from 1.1, the `scroll` hotkey from 1.7, the `delay`, `last` and `text` hotkeys and `delay` from 1.8) use their defaults; the file itself
   is not rewritten at start.
 - Hotkeys: modifiers joined with `+`, then one key. Modifiers: `Ctrl`, `Alt`, `Shift`,
   `Super` (also `Win`, `Meta`; on macOS also `Cmd`, `Option`). Keys: a letter or digit
@@ -608,6 +613,9 @@ The Linux build pulls in `evdev` (a dependency of `pynput`, unused by screenshot
 - Linux: holding a hotkey down triggers it repeatedly (X key autorepeat).
 - macOS: the live menu bar may stay above the region overlay, so a drag cannot start there.
 - A region lies within one screen. Mixed scale factors on several monitors are untested.
+- Delayed region on Linux: an open menu usually holds mouse and keyboard, so the whole screen is
+  captured instead of a selection, and the shortcut that cancels the countdown may not
+  arrive while the menu is open.
 - Window capture on Linux needs a window manager that publishes `_NET_CLIENT_LIST_STACKING`
   (Cinnamon/Muffin, GNOME, KDE, Xfce do).
 - Steps: the image is taken when the click reaches screenshot, a few milliseconds after the
@@ -661,7 +669,8 @@ bars, the height limit and HiDPI; the flow with a faked wheel, pointer and `Esc`
 step size, the end, stopping by `Esc`, hotkey and click, mouse moves that only put the pointer
 back, the refused low rectangle), Region as text (only the text of the selection, no file, no
 editor, the clipboard kept without a result), Repeat last region (after a restart, and when the
-area no longer fits), the tray icon click, and the editor (all tools driven with
+area no longer fits), Delayed region (countdown, cancel, ignored shortcuts, the whole screen when
+a menu blocks the mouse, faked), the tray icon click, and the editor (all tools driven with
 simulated mouse and keys, undo/redo, blur, redact, crop, saving rules, Steps paging, strip with
 click, `Enter` and `Space`, strip pages with their triangles and arrow keys, settings memory, Open editor with and without captures and while
 capturing, zoom keys and wheel, middle-button panning, drawing while zoomed, strip sizes

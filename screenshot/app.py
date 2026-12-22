@@ -12,7 +12,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from . import VERSION, autostart, windowlist
 from .editor import Editor, enlarged
 from . import core
-from .core import (LABELS, Stitcher, config_dir, control_pos, crop, draw_mark, load_settings, log, logical_rect,
+from .core import (DELAYS, LABELS, Stitcher, config_dir, control_pos, crop, draw_mark, load_settings, log, logical_rect,
                    make_steps_dir, remove_steps_dir, save_png, save_step, setup_logging, update_settings, window_at)
 
 if sys.platform == "win32":
@@ -114,6 +114,62 @@ def take_keyboard(overlay):
 def screen_at(pos):
     """Screen containing the global logical point `pos`, or None (e.g. a gap between screens)."""
     return next((s for s in QtGui.QGuiApplication.screens() if s.geometry().contains(pos)), None)
+
+
+def pointer_screen():
+    return screen_at(QtGui.QCursor.pos()) or QtGui.QGuiApplication.primaryScreen()
+
+
+def mouse_free(overlay):
+    """F-75: False if an open menu of another program holds the mouse (X11), so that `overlay`
+    would get no click. Windows and macOS have no such grab."""
+    if QtGui.QGuiApplication.platformName() != "xcb":
+        return True
+    handle = overlay.windowHandle()
+    free = handle.setMouseGrabEnabled(True)
+    if free:
+        handle.setMouseGrabEnabled(False)  # only a probe
+    return free
+
+
+class Countdown(QtWidgets.QLabel):
+    """F-75: the seconds left, bottom right on the screen with the pointer. Takes no focus and
+    no clicks, so open menus stay open. Emits `done` once it has disappeared from the screen."""
+    done = QtCore.Signal()
+
+    def __init__(self, seconds):
+        super().__init__(None, OVERLAY_FLAGS | Qt.WindowType.Tool | Qt.WindowType.WindowTransparentForInput
+                         | Qt.WindowType.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
+        self.setStyleSheet("background: white; color: #e61e1e; border: 1px solid #e61e1e; padding: 4px 10px; font-size: 20px;")
+        self.left = seconds
+        self.timer = QtCore.QTimer(self, interval=1000)
+        self.timer.timeout.connect(self.tick)
+        self.show_left()
+        self.show()
+        self.timer.start()
+
+    def show_left(self):
+        self.setText(f"Capture in {self.left} s")
+        self.adjustSize()
+        area = pointer_screen().availableGeometry()
+        self.move(area.right() - self.width() - 15, area.bottom() - self.height() - 15)
+
+    def tick(self):
+        self.left -= 1
+        if self.left > 0:
+            self.show_left()
+        elif self.left == 0:
+            self.hide()
+            self.timer.start(HIDE_DELAY_MS)
+        else:
+            self.timer.stop()
+            self.done.emit()
+
+    def cancel(self):
+        self.timer.stop()
+        self.hide()
 
 
 class RegionSelector(QtWidgets.QWidget):
@@ -629,6 +685,7 @@ class App(QtCore.QObject):
         self.settings = settings
         self.settings_path = settings_path
         self.selector = None  # open RegionSelector or ScreenPicker
+        self.countdown = None  # running Countdown (F-75)
         self.steps = None     # running StepsRecorder
         self.scroll = None    # running ScrollRecorder (F-73)
         self.box = None
@@ -737,7 +794,7 @@ class App(QtCore.QObject):
         self.dialog.raise_()
         self.dialog.activateWindow()
 
-    def apply_settings(self, capture_dir, keys, steps, autostart_on):
+    def apply_settings(self, capture_dir, keys, delay, steps, autostart_on):
         """Settings dialog (F-51): check the values, apply them at once (F-41) and store them,
         keeping every other key of the settings file. Returns user-readable errors; empty if
         everything went through. Invalid values change nothing."""
@@ -756,11 +813,12 @@ class App(QtCore.QObject):
             self.editor.strip_page = 0  # F-69: a new folder starts at page one
         self.out = self.editor.out = out
         self.settings["capture_dir"] = capture_dir
+        self.settings["delay"] = delay
         self.settings["steps"] = dict(steps)  # a new dict: a running recording keeps its mark
         if self.editor.isVisible():
             self.editor.refresh_strip()  # F-26 lists the new folder
         errors += self.set_autostart(autostart_on)
-        changes = {k: self.settings[k] for k in ("capture_dir", "hotkeys", "steps")}
+        changes = {k: self.settings[k] for k in ("capture_dir", "hotkeys", "delay", "steps")}
         try:
             update_settings(self.settings_path, changes)
             log.info("settings saved: %s", changes)
@@ -799,6 +857,8 @@ class App(QtCore.QObject):
         log.info("open editor requested")
         if self.steps is not None or self.scroll is not None:
             log.info("open editor ignored: a step recording or scrolling capture is running")
+        elif self.countdown is not None:
+            log.info("open editor ignored: a countdown is running")
         elif self.selector is not None or self.restore_editor:  # restore_editor: hidden for a capture starting now
             log.info("open editor ignored: a selection is open")
         else:
@@ -811,6 +871,15 @@ class App(QtCore.QObject):
         log.info("capture requested: %s", mode)
         if self.selector is not None:
             log.info("%s ignored: a selection is open", mode)
+            return
+        if self.countdown is not None:  # F-75: its own shortcut cancels; Esc would close the open menu
+            if mode == "delay":
+                log.info("delay cancelled")
+                self.countdown.cancel()
+                self.countdown = None
+                self.editor_back()
+            else:
+                log.info("%s ignored: a countdown is running", mode)
             return
         if self.scroll is not None:  # F-73: its own shortcut stops it, like Steps
             if mode == "scroll":
@@ -826,6 +895,13 @@ class App(QtCore.QObject):
                 self.tray.showMessage("screenshot", "A step recording is running. Stop it first with "
                                       f"{self.settings['hotkeys']['steps']}, the tray menu"
                                       + (" or its Stop button." if self.steps.control.isVisible() else "."))
+            return
+        if mode == "delay":  # F-75: the countdown leaves the editor enough time to disappear
+            if self.editor.isVisible():
+                self.editor.hide()
+                self.restore_editor = True
+            self.countdown = Countdown(self.settings["delay"])
+            self.countdown.done.connect(self.countdown_done)
             return
         if self.editor.isVisible():  # F-06: never in the image; hidden through a whole Steps recording
             self.editor.hide()
@@ -861,10 +937,23 @@ class App(QtCore.QObject):
             log.info("window: %d windows listed, %d of them on a screen", len(native), len(windows))
             self.selector = ScreenPicker(screens, windows)
         else:  # region, text, steps, scroll
-            screen = screen_at(QtGui.QCursor.pos()) or QtGui.QGuiApplication.primaryScreen()
-            self.selector = RegionSelector(screen)
+            self.selector = RegionSelector(pointer_screen())
         selector = self.selector
         selector.done.connect(lambda pixmap: self.selection_done(pixmap, mode, selector))
+
+    def countdown_done(self):
+        """F-75: freeze the screen, open menus included, and let the user select in the image."""
+        self.countdown = None
+        selector = RegionSelector(pointer_screen())
+        if mouse_free(selector):
+            self.selector = selector
+            selector.done.connect(lambda pixmap: self.selection_done(pixmap, "delay", selector))
+            return
+        log.info("delay: an open menu holds the mouse, capturing the whole screen")
+        selector._finish(None)  # nothing is connected to it yet
+        self.deliver(selector.shot, "fullscreen")
+        self.tray.showMessage("screenshot", "An open menu blocks the selection, so the whole screen was captured. "
+                              "Crop it in the editor.")
 
     def selection_done(self, pixmap, mode, selector):
         self.selector = None
@@ -879,8 +968,9 @@ class App(QtCore.QObject):
             self.editor_back()
             self.editor.read_text(enlarged(pixmap.toImage()), lambda message: self.tray.showMessage("screenshot", message))
         else:
-            if mode == "region":
+            if mode in ("region", "delay"):
                 self.remember_region(selector.screen_, selector.sel)
+                mode = "region"  # the file name
             self.deliver(pixmap, mode)
 
     def remember_region(self, screen, sel):
@@ -1052,6 +1142,8 @@ class SettingsDialog(QtWidgets.QDialog):
             self.keys[mode] = QtWidgets.QLineEdit(s["hotkeys"][mode])
             self.keys[mode].setToolTip(HOTKEY_HELP)
             form.addRow(f"{label} shortcut", self.keys[mode])
+        self.delay = QtWidgets.QSpinBox(minimum=DELAYS[0], maximum=DELAYS[-1], suffix=" s", value=s["delay"])
+        form.addRow("Countdown of Delayed region", self.delay)
         self.ring = QtWidgets.QCheckBox("Ring around the click")
         self.ring.setChecked(s["steps"]["ring"])
         self.number = QtWidgets.QCheckBox("Step number")
@@ -1105,7 +1197,7 @@ class SettingsDialog(QtWidgets.QDialog):
     def accept(self):
         errors = self.app.apply_settings(
             self.folder.text().strip(), {mode: edit.text().strip() for mode, edit in self.keys.items()},
-            {"ring": self.ring.isChecked(), "number": self.number.isChecked()}, self.autostart.isChecked())
+            self.delay.value(), {"ring": self.ring.isChecked(), "number": self.number.isChecked()}, self.autostart.isChecked())
         self.show_autostart()
         if errors:
             log.warning("settings dialog: %s", " | ".join(errors))
