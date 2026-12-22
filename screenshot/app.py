@@ -10,7 +10,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import VERSION, autostart, windowlist
-from .editor import Editor
+from .editor import Editor, enlarged
 from . import core
 from .core import (LABELS, Stitcher, config_dir, control_pos, crop, draw_mark, load_settings, log, logical_rect,
                    make_steps_dir, remove_steps_dir, save_png, save_step, setup_logging, update_settings, window_at)
@@ -851,7 +851,7 @@ class App(QtCore.QObject):
             windows = [r for r in (logical_rect(n, scales) for n in native) if r is not None]
             log.info("window: %d windows listed, %d of them on a screen", len(native), len(windows))
             self.selector = ScreenPicker(screens, windows)
-        else:  # region, steps, scroll
+        else:  # region, text, steps, scroll
             screen = screen_at(QtGui.QCursor.pos()) or QtGui.QGuiApplication.primaryScreen()
             self.selector = RegionSelector(screen)
         selector = self.selector
@@ -866,6 +866,9 @@ class App(QtCore.QObject):
             self.start_steps(selector.screen_, selector.sel)
         elif mode == "scroll":
             self.start_scroll(selector.screen_, selector.sel, pixmap)
+        elif mode == "text":  # F-74: no file, no editor; it comes back if it was open
+            self.editor_back()
+            self.editor.read_text(enlarged(pixmap.toImage()), lambda message: self.tray.showMessage("screenshot", message))
         else:
             self.deliver(pixmap, mode)
 

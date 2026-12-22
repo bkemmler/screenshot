@@ -91,7 +91,7 @@ uv run python -m screenshot
 ```
 
 A tray icon appears (a blue square with white corners and a red dot); its menu offers
-Region, Window, Fullscreen, Steps (Stop steps while recording), Scrolling and Open editor, each with
+Region, Region as text, Window, Fullscreen, Steps (Stop steps while recording), Scrolling and Open editor, each with
 its current hotkey, then Settings..., the version number and Quit. The program keeps running in the
 background until you choose Quit (or press `Ctrl+C` in the terminal). A left click on the
 tray icon starts Region, as the menu entry does (about 0.4 s later; a double click starts
@@ -104,6 +104,7 @@ offered when running from source, see [Autostart](#autostart).
 | Default | Action |
 |---|---|
 | `Ctrl+Alt+R` | Region: drag a rectangle on the frozen screen image. With several screens the frozen image follows the pointer: the screen it enters freezes at that moment, the one it leaves runs live again (and freezes anew when the pointer returns). While the mouse button is held the screen does not change, so a selection lies within one screen. `Esc` or right click cancels. |
+| `Ctrl+Alt+O` | Region as text: select as for Region; the text in it (German and English) goes to the clipboard. No image is saved and no editor opens; an editor that was open comes back. A tray message gives the number of characters; if there is no text, or the recognition fails or takes longer than 30 seconds, only a message appears and the clipboard stays as it was. The recognition is the one of [Copy text](#editor); its temporary image is deleted right after, and the text is never logged. |
 | `Ctrl+Alt+W` | Window: all screens freeze and dim; the window under the pointer is undimmed with a red border, click it to capture it including its title bar. `Esc` or right click cancels. |
 | `Ctrl+Alt+F` | Fullscreen: with one screen, captured at once. With several, all screens freeze and dim; the one under the pointer shows a red border, click it to capture it. `Esc` or right click cancels. |
 | `Ctrl+Alt+S` | Steps: drag the region to record (as for Region, the frozen image follows the pointer between screens); recording starts at once on the screen where the region was drawn. Press `Ctrl+Alt+S` again (or tray > Stop steps, or Stop in the control window) to stop, also while paused. See [Steps](#steps). |
@@ -111,8 +112,7 @@ offered when running from source, see [Autostart](#autostart).
 | `Ctrl+Alt+E` | Open editor: opens the editor on the newest capture of the capture folder (a Steps recording at its first image), or without an image if the folder is empty. An editor that is already open only comes to the front and keeps its image and annotations. See [Editor](#editor). |
 
 On macOS `Ctrl` is the Control key and `Alt` the Option key, so the defaults are
-`Control+Option+R`, `Control+Option+W`, `Control+Option+F`, `Control+Option+S`,
-`Control+Option+L` and `Control+Option+E`.
+`Control+Option+R` for Region, `Control+Option+O` for Region as text, and so on.
 
 While a selection is open, a Steps recording or a scrolling capture runs, other capture
 hotkeys and menu entries are ignored (logged as `... ignored: ...`; during a Steps recording
@@ -136,7 +136,7 @@ must contain `Ctrl` or `Cmd`; `Alt`/`Option` (with or without `Shift`) alone is 
 
 ## Output
 
-Every capture is saved immediately and unchanged as PNG in the capture folder
+Every capture (except Region as text, which only copies text) is saved immediately and unchanged as PNG in the capture folder
 (default: `screenshot` inside your Pictures folder, e.g. `C:\Users\you\Pictures\screenshot`
 or `~/Pictures/screenshot`):
 
@@ -435,7 +435,7 @@ Tray > **Settings...** opens it. **Save** applies everything at once, without a 
 | Field | Meaning |
 |---|---|
 | Capture folder | Where captures and Steps folders go; **Browse...** picks a folder. Must be an absolute path (`~` is allowed); it is created if missing. The editor strip switches to the new folder. |
-| Region / Window / Fullscreen / Steps / Scrolling / Open editor shortcut | Typed as text, e.g. `Ctrl+Alt+R` (format see [Settings and log](#settings-and-log)). |
+| Region / Region as text / Window / Fullscreen / Steps / Scrolling / Open editor shortcut | Typed as text, e.g. `Ctrl+Alt+R` (format see [Settings and log](#settings-and-log)). |
 | Steps click mark | Ring around the click and step number, independently. A recording already running keeps its mark. |
 | Autostart | Start screenshot when you log in, see [Autostart](#autostart). |
 
@@ -507,6 +507,7 @@ an update:
   "capture_dir": "/home/you/Pictures/screenshot",
   "hotkeys": {
     "region": "Ctrl+Alt+R",
+    "text": "Ctrl+Alt+O",
     "window": "Ctrl+Alt+W",
     "fullscreen": "Ctrl+Alt+F",
     "steps": "Ctrl+Alt+S",
@@ -538,7 +539,7 @@ an update:
   image pixels (`2`, `4`, `8`) for frame and arrow, a font size in image pixels (`16`, `24`,
   `36`) for text and number.
 - Entries missing from an older file (e.g. `window`, `steps` from version 0.2, `editor`
-  from 0.3, the `editor` hotkey and `strip` from 1.1, the `scroll` hotkey from 1.7) use their defaults; the file itself
+  from 0.3, the `editor` hotkey and `strip` from 1.1, the `scroll` hotkey from 1.7, the `text` hotkey from 1.8) use their defaults; the file itself
   is not rewritten at start.
 - Hotkeys: modifiers joined with `+`, then one key. Modifiers: `Ctrl`, `Alt`, `Shift`,
   `Super` (also `Win`, `Meta`; on macOS also `Cmd`, `Option`). Keys: a letter or digit
@@ -652,8 +653,8 @@ region, clicks on it, Pause/Resume, Stop, and Cancel deleting only the recording
 folder), the scrolling capture (joining synthetic images with and without overlap, fixed
 bars, the height limit and HiDPI; the flow with a faked wheel, pointer and `Esc` listener:
 step size, the end, stopping by `Esc`, hotkey and click, mouse moves that only put the pointer
-back, the refused low rectangle), the
-tray icon click, and the editor (all tools driven with
+back, the refused low rectangle), Region as text (only the text of the selection, no file, no
+editor, the clipboard kept without a result), the tray icon click, and the editor (all tools driven with
 simulated mouse and keys, undo/redo, blur, redact, crop, saving rules, Steps paging, strip with
 click, `Enter` and `Space`, strip pages with their triangles and arrow keys, settings memory, Open editor with and without captures and while
 capturing, zoom keys and wheel, middle-button panning, drawing while zoomed, strip sizes

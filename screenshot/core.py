@@ -55,14 +55,14 @@ def parse_hotkey(text, modifiers, keys):
 PALETTE = ["#e61e1e", "#ffd400", "#2fb344", "#1e6fe6", "#000000", "#ffffff"]  # red yellow green blue black white
 SIZES = {"frame": [2, 4, 8], "arrow": [2, 4, 8], "text": [16, 24, 36], "number": [16, 24, 36]}
 THUMBS = [(120, 72), (180, 108), (240, 144), (300, 180)]  # thumbnail sizes of the editor strip (F-62)
-LABELS = {"region": "Region", "window": "Window", "fullscreen": "Fullscreen", "steps": "Steps",
-          "scroll": "Scrolling", "editor": "Open editor"}  # global shortcuts; F-60: not a capture, capture() hands it to show_editor()
+LABELS = {"region": "Region", "text": "Region as text", "window": "Window", "fullscreen": "Fullscreen",
+          "steps": "Steps", "scroll": "Scrolling", "editor": "Open editor"}  # global shortcuts; F-60: not a capture, capture() hands it to show_editor()
 
 
 def default_settings():
     pictures = QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.StandardLocation.PicturesLocation)
     return {"capture_dir": str(Path(pictures) / "screenshot"),
-            "hotkeys": {"region": "Ctrl+Alt+R", "window": "Ctrl+Alt+W",
+            "hotkeys": {"region": "Ctrl+Alt+R", "text": "Ctrl+Alt+O", "window": "Ctrl+Alt+W",
                         "fullscreen": "Ctrl+Alt+F", "steps": "Ctrl+Alt+S", "scroll": "Ctrl+Alt+L",
                         "editor": "Ctrl+Alt+E"},
             "steps": {"ring": True, "number": True},  # click mark in step images (F-14)

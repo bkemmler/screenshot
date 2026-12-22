@@ -187,6 +187,11 @@ def write_image(image, path):
         raise OSError(f"could not write {path}: {f.errorString()}")
 
 
+def enlarged(image):
+    """Twice the size for Tesseract, see Editor.ocr_image."""
+    return image.scaled(image.size() * 2, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+
+
 def clipboard_image():
     """F-78: (image, None) from the clipboard, or (None, user-readable reason). Copied files
     come first: file managers may add a picture of the file's icon. Transparent areas turn white."""
@@ -654,7 +659,7 @@ class Editor(QtWidgets.QMainWindow):
         self.strip_wheel = 0  # Ctrl+wheel over the strip not yet turned into a size step (F-62)
         self.view = View(self)
         self.tesseract = tesseract()  # F-71: checked once
-        self.ocr = None       # running recognition: (QProcess, temporary PNG); the result goes to PNG.txt
+        self.ocr = None       # running recognition: (QProcess, temporary PNG, report); the result goes to PNG.txt
 
         bar = self.addToolBar("Tools")
         bar.setMovable(False)
@@ -1425,29 +1430,37 @@ class Editor(QtWidgets.QMainWindow):
             if i is not self.background and i.kind in AREAS:
                 p.fillRect(i.pixels(), Qt.GlobalColor.white)
         p.end()
-        image = image.copy(self.crop.toAlignedRect())
-        return image.scaled(image.size() * 2, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        return enlarged(image.copy(self.crop.toAlignedRect()))
 
     def copy_text(self):
-        """F-70: recognise the text of the image in the background; ocr_done copies it."""
-        if self.no_image() or self.ocr is not None or self.tesseract is None:
+        """F-70: recognise the text of the image shown; the status bar tells the result."""
+        if self.no_image():
+            return
+        self.statusBar().showMessage("Recognising text…")
+        self.read_text(self.ocr_image(), lambda message: self.statusBar().showMessage(message, 5000))
+
+    def read_text(self, image, report):
+        """F-70, F-74: recognise the text of `image` in the background; ocr_done copies it.
+        `report` gets the one message for the user: the result, or why there is none."""
+        if self.tesseract is None or self.ocr is not None:
+            report("Text recognition is not available, details in the log" if self.tesseract is None
+                   else "A text recognition is still running, try again in a moment")
             return
         fd, name = tempfile.mkstemp(prefix="screenshot-ocr-", suffix=".png")
         os.close(fd)
-        if not self.ocr_image().save(name, "PNG"):
+        if not image.save(name, "PNG"):
             Path(name).unlink(missing_ok=True)
             log.error("editor: could not write %s for the text recognition", name)
-            self.statusBar().showMessage("Could not recognise the text: the temporary image could not be written", 5000)
+            report("Could not recognise the text: the temporary image could not be written")
             return
         proc = QtCore.QProcess(self)
-        self.ocr = (proc, name)
+        self.ocr = (proc, name, report)
         proc.finished.connect(lambda: self.ocr_done(proc))
         proc.errorOccurred.connect(lambda err: err == QtCore.QProcess.ProcessError.FailedToStart and self.ocr_done(
             proc, f"Could not start the text recognition: {proc.errorString()}"))
         QtCore.QTimer.singleShot(OCR_TIMEOUT, proc, lambda: self.ocr_done(
             proc, f"Text recognition took longer than {OCR_TIMEOUT // 1000} seconds and was aborted"))
         self.ocr_action.setEnabled(False)
-        self.statusBar().showMessage("Recognising text…")
         exe, args = ocr.command(name, name + ".txt")
         proc.setWorkingDirectory(str(Path(ocr.__file__).resolve().parent.parent))  # from source: -m screenshot
         log.info("editor: text recognition started: %s %s", exe, " ".join(args))
@@ -1457,7 +1470,7 @@ class Editor(QtWidgets.QMainWindow):
         """F-70: the recognition `proc` ended, or is aborted with the message `failure`."""
         if self.ocr is None or self.ocr[0] is not proc:
             return  # already handled: a killed process reports its end as well
-        name, self.ocr = self.ocr[1], None
+        (_, name, report), self.ocr = self.ocr, None
         if failure and proc.state() != QtCore.QProcess.ProcessState.NotRunning:
             proc.kill()
             proc.waitForFinished(2000)  # Windows cannot delete the files while the process has them open
@@ -1483,16 +1496,16 @@ class Editor(QtWidgets.QMainWindow):
                       proc.exitCode(), proc.exitStatus().name, "written" if result_found else "missing", out, err)
         if failure:
             log.error("editor: %s", failure)
-            self.statusBar().showMessage(failure, 5000)
+            report(failure)
             return
         text = ocr_text(out)
         if not text:
             log.info("editor: text recognition found no text%s", f"; Tesseract says:\n{err}" if err.strip() else "")
-            self.statusBar().showMessage("No text found in the image", 5000)
+            report("No text found in the image")
             return
         QtGui.QGuiApplication.clipboard().setText(text)
         log.info("editor: %d characters of recognised text copied to the clipboard", len(text))
-        self.statusBar().showMessage(f"Copied {len(text)} characters", 5000)
+        report(f"Copied {len(text)} characters")
 
     def stop_ocr(self):
         """F-70: on Quit a running recognition is killed and its temporary image deleted."""

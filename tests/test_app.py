@@ -267,8 +267,76 @@ def test_grab_logs_what_a_blank_capture_needs(qapp, caplog):
 def test_tray_menu_offers_all_modes(qapp, tmp_path, monkeypatch):
     a = make_app(tmp_path, monkeypatch)
     labels = [act.text() for act in a.menu.actions() if act.text()]
-    assert labels[:6] == ["Region\tCtrl+Alt+R", "Window\tCtrl+Alt+W", "Fullscreen\tCtrl+Alt+F", "Steps\tCtrl+Alt+S",
-                          "Scrolling\tCtrl+Alt+L", "Open editor\tCtrl+Alt+E"]
+    assert labels[:7] == ["Region\tCtrl+Alt+R", "Region as text\tCtrl+Alt+O", "Window\tCtrl+Alt+W",
+                          "Fullscreen\tCtrl+Alt+F", "Steps\tCtrl+Alt+S", "Scrolling\tCtrl+Alt+L",
+                          "Open editor\tCtrl+Alt+E"]
+
+
+# --- region as text (F-74) ------------------------------------------------------------------
+
+def select(sel, x0, y0, x1, y1):
+    QtTest.QTest.mousePress(sel, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(x0, y0))
+    QtTest.QTest.mouseRelease(sel, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(x1, y1))
+
+
+def tray_messages(a, monkeypatch):
+    messages = []
+    monkeypatch.setattr(a.tray, "showMessage", lambda *m: messages.append(m[1]))
+    return messages
+
+
+def wait_for(condition, ms=40000):
+    clock = QtCore.QElapsedTimer()
+    clock.start()
+    while not condition() and clock.elapsed() < ms:
+        QtTest.QTest.qWait(20)
+    assert condition()
+
+
+def test_region_as_text_copies_only_the_text(qapp, tmp_path, monkeypatch, caplog):
+    caplog.set_level("INFO", "screenshot")
+    shot = QtGui.QPixmap(800, 800)
+    shot.fill(Qt.GlobalColor.white)
+    p = QtGui.QPainter(shot)
+    font = QtGui.QFont("DejaVu Sans")
+    font.setPixelSize(32)
+    p.setFont(font)
+    p.drawText(20, 60, "Hello World")
+    p.drawText(20, 300, "Outside")
+    p.end()
+    monkeypatch.setattr(app_module, "grab", lambda screen: shot)
+    a = make_app(tmp_path, monkeypatch)
+    messages = tray_messages(a, monkeypatch)
+    a.hotkeys.triggered.emit("text")
+    select(a.selector, 5, 10, 300, 90)
+    png = app_module.Path(a.editor.ocr[1])
+    a.capture("text")  # a second one while the first is still read
+    select(a.selector, 5, 10, 300, 90)
+    wait_for(lambda: a.editor.ocr is None)
+    assert QtGui.QGuiApplication.clipboard().text() == "Hello World"
+    assert "still running" in messages[0] and messages[1:] == ["Copied 11 characters"]
+    assert not (tmp_path / "out").exists() and not png.exists() and not a.editor.isVisible()
+    assert "Hello" not in caplog.text
+
+
+def test_region_as_text_without_text_keeps_the_clipboard_and_the_editor(qapp, tmp_path, monkeypatch):
+    a = make_app(tmp_path, monkeypatch)
+    messages = tray_messages(a, monkeypatch)
+    a.capture("fullscreen")
+    shown = a.editor.entry
+    QtGui.QGuiApplication.clipboard().setText("before")
+    a.capture("text")
+    QtTest.QTest.qWait(app_module.HIDE_DELAY_MS + 100)
+    select(a.selector, 10, 10, 200, 100)
+    assert a.editor.isVisible() and a.editor.entry == shown
+    wait_for(lambda: a.editor.ocr is None)
+    assert messages == ["No text found in the image"]
+    a.editor.tesseract = None
+    a.editor.hide()
+    a.capture("text")
+    select(a.selector, 10, 10, 200, 100)
+    assert "not available" in messages[1] and QtGui.QGuiApplication.clipboard().text() == "before"
+    assert len(list((tmp_path / "out").iterdir())) == 1  # only the fullscreen capture
 
 
 # --- window mode (F-02) ---------------------------------------------------------------------
@@ -778,7 +846,7 @@ class ReservingHotkeys(QtCore.QObject):
 
 
 NEW_KEYS = {"region": "Ctrl+Shift+1", "window": "Ctrl+Shift+2", "fullscreen": "Ctrl+Shift+3", "steps": "Ctrl+Shift+4",
-            "scroll": "Ctrl+Shift+6", "editor": "Ctrl+Shift+5"}
+            "scroll": "Ctrl+Shift+6", "editor": "Ctrl+Shift+5", "text": "Ctrl+Shift+7"}
 
 
 @pytest.fixture
@@ -816,9 +884,9 @@ def test_changed_shortcuts_work_at_once_and_are_stored(settings_app, tmp_path):
     a = settings_app
     assert apply(a, tmp_path) == []
     assert ReservingHotkeys.active == NEW_KEYS and a.settings["hotkeys"] == NEW_KEYS
-    assert [act.text() for act in a.menu.actions()][:6] == [
-        "Region\tCtrl+Shift+1", "Window\tCtrl+Shift+2", "Fullscreen\tCtrl+Shift+3", "Steps\tCtrl+Shift+4",
-        "Scrolling\tCtrl+Shift+6", "Open editor\tCtrl+Shift+5"]
+    assert [act.text() for act in a.menu.actions()][:7] == [
+        "Region\tCtrl+Shift+1", "Region as text\tCtrl+Shift+7", "Window\tCtrl+Shift+2", "Fullscreen\tCtrl+Shift+3",
+        "Steps\tCtrl+Shift+4", "Scrolling\tCtrl+Shift+6", "Open editor\tCtrl+Shift+5"]
     a.hotkeys.triggered.emit("region")  # the new object is connected
     assert a.selector is not None
     QtTest.QTest.keyClick(a.selector, Qt.Key.Key_Escape)

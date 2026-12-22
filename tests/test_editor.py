@@ -1586,7 +1586,7 @@ def test_a_slow_recognition_is_aborted_and_quit_kills_a_running_one(ed, tmp_path
     assert "aborted" in ed.statusBar().currentMessage()
     monkeypatch.setattr(editor_module, "OCR_TIMEOUT", 30000)
     ed.ocr_action.trigger()
-    proc, png = ed.ocr
+    proc, png, _ = ed.ocr
     ed.close()  # only hides: the recognition goes on
     assert ed.ocr is not None
     ed.stop_ocr()  # what Quit does
