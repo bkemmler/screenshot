@@ -13,7 +13,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import ocr
-from .core import LABELS, PALETTE, SIZES, THUMBS, log, store_editor_settings
+from .core import LABELS, PALETTE, SIZES, THUMBS, log, save_png, store_editor_settings
 
 Qt = QtCore.Qt
 # shortcut: fixed block size in image pixels; text much larger than ~40 px may stay guessable,
@@ -24,7 +24,7 @@ LABEL_H = 48     # strip height above the thumbnail: label and margins
 ZOOM_STEP = 1.25  # F-61: one key press or wheel notch
 MAX_ZOOM = 8.0
 OCR_TIMEOUT = 30000  # ms
-CAPTURE_NAME = re.compile(r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_((region|window|fullscreen|scroll)(_\d+)?\.png|steps(_\d+)?)")
+CAPTURE_NAME = re.compile(r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_((region|window|fullscreen|scroll|paste)(_\d+)?\.png|steps(_\d+)?)")
 TOOLS = [("select", "Select", "V"), ("frame", "Frame", "R"), ("arrow", "Arrow", "A"), ("text", "Text", "T"),
          ("number", "Number", "N"), ("blur", "Blur", "B"), ("redact", "Redact", "X"), ("crop", "Crop", "C")]
 AREAS = ("blur", "redact")  # they hide what is below: hit on their whole area, no colour or size
@@ -44,6 +44,7 @@ HELP_KEYS = [
     ((SK.Undo, SK.Redo), "Undo / redo"),
     ((SK.Delete, "Backspace"), "Delete the selected annotations"),
     ((SK.Copy,), "Copy the edited image to the clipboard"),
+    ((SK.Paste,), "Open the image of the clipboard as a new capture"),
     (("Ctrl+T",), "Copy the text of the image to the clipboard (German and English)"),
     ((SK.Save,), "Save the edited image"),
     (("Ctrl+Shift+S",), "Save as PNG or JPG"),
@@ -81,6 +82,8 @@ ICONS = {
     "Delete": [("line", 4, 6, 20, 6), ("line", 9, 6, 9, 3, 15, 3, 15, 6), ("line", 6, 6, 7, 21, 17, 21, 18, 6),
                ("line", 10, 10, 10, 17), ("line", 14, 10, 14, 17)],
     "Copy": [("rect", 9, 8, 11, 13), ("line", 15, 8, 15, 3, 4, 3, 4, 16, 9, 16)],
+    "Paste": [("line", 8, 5, 5, 5, 5, 21, 19, 21, 19, 5, 16, 5), ("box", 8, 3, 8, 4), ("line", 12, 10, 12, 14),
+              ("fill", 12, 18, 8, 13.5, 16, 13.5)],
     "Copy text": [("rect", 3, 3, 18, 18), ("line", 7.5, 8, 16.5, 8), ("line", 12, 8, 12, 17)],
     "Save": [("line", 4, 4, 17, 4, 20, 7, 20, 20, 4, 20, 4, 4), ("rect", 8, 4, 7, 5), ("rect", 7, 13, 10, 7)],
     "Save as": [("line", 3, 3, 13, 3, 16, 6, 16, 16, 3, 16, 3, 3), ("rect", 6, 3, 6, 4), ("rect", 6, 10, 7, 6),
@@ -182,6 +185,32 @@ def write_image(image, path):
         raise OSError(f"could not encode {path.name}")
     if not f.commit():
         raise OSError(f"could not write {path}: {f.errorString()}")
+
+
+def clipboard_image():
+    """F-78: (image, None) from the clipboard, or (None, user-readable reason). Copied files
+    come first: file managers may add a picture of the file's icon. Transparent areas turn white."""
+    clipboard = QtGui.QGuiApplication.clipboard()
+    files = [u.toLocalFile() for u in clipboard.mimeData().urls() if u.isLocalFile()]
+    if files:
+        reader = QtGui.QImageReader(files[0])  # shortcut: only the first copied file, loop if users copy several
+        reader.setDecideFormatFromContent(True)
+        reader.setAutoTransform(True)  # photos: apply the rotation stored in the file
+        image = reader.read()
+        if image.isNull():
+            log.info("editor: %s is not a readable image: %s", files[0], reader.errorString())
+            return None, f"{Path(files[0]).name} is not an image that can be opened"
+    else:
+        image = clipboard.image()
+        if image.isNull():
+            return None, "There is no image in the clipboard"
+    image.setDevicePixelRatio(1)
+    flat = QtGui.QImage(image.size(), QtGui.QImage.Format.Format_RGB32)
+    flat.fill(Qt.GlobalColor.white)
+    p = QtGui.QPainter(flat)
+    p.drawImage(0, 0, image)
+    p.end()
+    return flat, None
 
 
 def pixelate(image, rect, block=BLOCK):
@@ -663,6 +692,7 @@ class Editor(QtWidgets.QMainWindow):
         self.add_action(bar, "Delete", self.delete, [QtGui.QKeySequence.StandardKey.Delete, Qt.Key.Key_Backspace])
         bar.addSeparator()
         self.add_action(bar, "Copy", self.copy, QtGui.QKeySequence.StandardKey.Copy)
+        self.add_action(bar, "Paste", self.paste, QtGui.QKeySequence.StandardKey.Paste)
         self.ocr_action = self.add_action(bar, "Copy text", self.copy_text, QtGui.QKeySequence("Ctrl+T"),
                                           None if self.tesseract else "Text recognition is not available, details in the log")
         self.ocr_action.setEnabled(self.tesseract is not None)
@@ -1368,6 +1398,22 @@ class Editor(QtWidgets.QMainWindow):
         QtGui.QGuiApplication.clipboard().setImage(image)
         log.info("editor: edited image %dx%d copied to the clipboard", image.width(), image.height())
         self.statusBar().showMessage("Copied to the clipboard", 5000)
+
+    def paste(self):
+        """F-78: the clipboard's image, or an image file copied in the file manager, as a new capture."""
+        image, problem = clipboard_image()
+        if image is None:
+            log.info("editor: nothing pasted: %s", problem)
+            self.statusBar().showMessage(problem, 5000)
+            return
+        path = None
+        try:
+            path = save_png(image, self.out, "paste")
+            log.info("editor: pasted image %dx%d saved: %s", image.width(), image.height(), path)
+        except OSError as err:
+            log.exception("editor: could not save the pasted image in %s", self.out)
+            self.problem.emit(f"Could not save the pasted image in {self.out}: {err}\n\nDetails in the log.")
+        self.open_capture(path, QtGui.QPixmap.fromImage(image))
 
     def ocr_image(self):
         """F-70: what Tesseract reads: the capture without annotations, but with the areas under Blur

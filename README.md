@@ -145,6 +145,7 @@ YYYY-MM-DD_HH-MM-SS_region.png
 YYYY-MM-DD_HH-MM-SS_window.png
 YYYY-MM-DD_HH-MM-SS_fullscreen.png
 YYYY-MM-DD_HH-MM-SS_scroll.png
+YYYY-MM-DD_HH-MM-SS_paste.png
 YYYY-MM-DD_HH-MM-SS_steps/001.png, 002.png, ...
 ```
 
@@ -253,7 +254,7 @@ image; Copy, Copy text, Save and Save as then only say "No image is open" in the
 
 **Toolbar:** every button shows an icon only (drawn by the program in the theme's text
 colour, the same on all platforms); its tooltip gives the name and the key, e.g. "Frame (R)".
-From left to right: the eight tools, colour and size, Undo, Redo, Delete, Copy, Copy text, Save, Save as,
+From left to right: the eight tools, colour and size, Undo, Redo, Delete, Copy, Paste, Copy text, Save, Save as,
 Previous image, the page (e.g. `3 / 6`) and Next image (these three only for a Steps
 recording), Always on top and the key help (`?`).
 
@@ -289,6 +290,7 @@ The help window lists the same lines as this table (it is built from one list in
 | `Ctrl+Z` / `Ctrl+Y` or `Ctrl+Shift+Z` | Undo / redo (everything: add, move, resize, style, delete, text, crop) |
 | `Delete`, `Backspace` | Delete the selected annotations |
 | `Ctrl+C` | Copy the edited image to the clipboard |
+| `Ctrl+V` | Open the image of the clipboard as a new capture, see **Paste** below; while a text is edited, paste text into it |
 | `Ctrl+T` | Copy the text of the image to the clipboard (German and English), see **Copy text** below |
 | `Ctrl+S` | Save the edited image as `…_edited.png` (enabled after a change) |
 | `Ctrl+Shift+S` | Save as PNG or JPG (quality 90) anywhere |
@@ -343,7 +345,14 @@ the image without saving. There is no project format.
 **Clipboard:** after a capture the clipboard holds the unchanged image until you press Copy.
 Steps images are never put on the clipboard.
 
-**Copy text** (`Ctrl+T`, the button with a T in a frame next to Copy): recognises the text of
+**Paste** (`Ctrl+V`, the clipboard button next to Copy): opens an image from the clipboard, or an
+image file copied in the file manager (of several files the first one), as a new capture. It is
+saved as `YYYY-MM-DD_HH-MM-SS_paste.png` in the capture folder and listed in the strip; the
+copied file itself is not touched and the clipboard stays as it is. Transparent areas turn white.
+Annotations of the image shown before are saved first, as for any other capture. Without an
+image in the clipboard only the status bar says so.
+
+**Copy text** (`Ctrl+T`, the button with a T in a frame next to Paste): recognises the text of
 the image shown and puts it on the clipboard as plain text, with the line breaks of the
 image; empty lines at the start and the end are left out. It reads the capture without
 your annotations and leaves out what lies under Blur and Redact, the whole image or only the crop; for a Steps

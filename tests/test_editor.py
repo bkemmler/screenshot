@@ -543,6 +543,85 @@ def test_copy_puts_the_edited_image_into_the_clipboard(ed, tmp_path):
     assert QtGui.QGuiApplication.clipboard().image().pixelColor(20, 40) == QtGui.QColor(PALETTE[0])
 
 
+# --- paste (F-78) ------------------------------------------------------------------------------
+
+def paste(e):
+    next(a for a in e.findChild(QtWidgets.QToolBar).actions() if a.text() == "Paste").trigger()
+
+
+def copy_files(*paths):
+    data = QtCore.QMimeData()
+    data.setUrls([QtCore.QUrl.fromLocalFile(str(p)) for p in paths])
+    QtGui.QGuiApplication.clipboard().setMimeData(data)
+
+
+def test_paste_opens_the_clipboard_image_as_a_new_capture_and_saves_annotations_first(ed, tmp_path):
+    first = make_image(tmp_path / "out" / "2026-12-18_10-00-00_region.png")
+    ed.open_capture(first, None)
+    add_shape(ed, "frame", 20, 20, 80, 60)
+    img = QtGui.QImage(60, 40, QtGui.QImage.Format.Format_ARGB32)
+    img.fill(Qt.GlobalColor.transparent)
+    img.setPixelColor(5, 5, QtGui.QColor("blue"))
+    QtGui.QGuiApplication.clipboard().setImage(img)
+    paste(ed)
+    assert edited_path(first).exists() and first in ed.captures
+    assert ed.entry.name.endswith("_paste.png") and ed.captures[0] == ed.entry  # listed, newest first
+    saved = QtGui.QImage(str(ed.entry))
+    assert saved.size() == QtCore.QSize(60, 40) and saved.pixelColor(5, 5) == QtGui.QColor("blue")
+    assert saved.pixelColor(30, 30) == QtGui.QColor("white")  # transparent turned white
+    assert QtGui.QGuiApplication.clipboard().image().pixelColor(30, 30).alpha() == 0  # unchanged
+
+
+def test_paste_opens_a_copied_image_file_and_leaves_the_file(ed, tmp_path):
+    photo = make_image(tmp_path / "photo.png", "green", (30, 20))
+    copy_files(photo)
+    paste(ed)
+    assert ed.entry.parent == tmp_path / "out" and ed.image.pixelColor(3, 3) == QtGui.QColor("green")
+    assert photo.exists() and not edited_path(photo).exists()
+
+
+def test_paste_without_an_image_only_shows_a_message(ed, tmp_path):
+    entry = make_image(tmp_path / "out" / "2026-12-18_10-00-00_region.png")
+    ed.open_capture(entry, None)
+    QtGui.QGuiApplication.clipboard().setText("text")
+    paste(ed)
+    assert ed.statusBar().currentMessage() == "There is no image in the clipboard" and ed.entry == entry
+    notes = tmp_path / "notes.txt"
+    notes.write_text("no image")
+    copy_files(notes)
+    paste(ed)
+    assert ed.statusBar().currentMessage() == "notes.txt is not an image that can be opened"
+    assert ed.entry == entry and len(ed.captures) == 1 and not ed.problems
+
+
+def test_a_pasted_image_that_cannot_be_saved_opens_all_the_same(ed, tmp_path):
+    (tmp_path / "out").write_text("a file where the folder should be")
+    copy_files(make_image(tmp_path / "photo.png", "green"))
+    paste(ed)
+    assert ed.path is None and ed.image.pixelColor(3, 3) == QtGui.QColor("green")
+    assert len(ed.problems) == 1 and "Could not save the pasted image" in ed.problems[0]
+
+
+def test_ctrl_v_belongs_to_a_text_being_edited(ed, tmp_path):
+    ed.open_capture(make_image(tmp_path / "out" / "2026-12-18_10-00-00_region.png"), None)
+    assert QtTest.QTest.qWaitForWindowActive(ed)
+    key = QtGui.QKeySequence(QtGui.QKeySequence.StandardKey.Paste)[0]
+
+    def taken():  # the view accepts the override: the key goes to the text, not to the shortcut
+        e = QtGui.QKeyEvent(QtCore.QEvent.Type.ShortcutOverride, key.key(), key.keyboardModifiers())
+        e.ignore()
+        QtWidgets.QApplication.sendEvent(ed.view, e)
+        return e.isAccepted()
+    assert not taken()
+    item = Text(ed, P(10, 10), PALETTE[0], 24)
+    ed.scene.addItem(item)
+    item.edit()
+    assert taken()
+    QtGui.QGuiApplication.clipboard().setText("pasted")
+    QtTest.QTest.keyClick(ed.view, key.key(), key.keyboardModifiers())
+    assert item.toPlainText() == "pasted" and len(ed.captures) == 1
+
+
 # --- Steps entry and window (F-17, F-28) ------------------------------------------------------
 
 def test_steps_entry_pages_and_saves_each_image(ed, tmp_path):
@@ -1321,7 +1400,7 @@ def test_every_toolbar_button_has_an_icon_and_a_tooltip_with_its_key(ed):
     native = QtGui.QKeySequence.SequenceFormat.NativeText
     buttons = [a for a in bar.actions() if not a.isSeparator() and not isinstance(a, QtWidgets.QWidgetAction)]
     assert [a.text() for a in buttons] == ["Select", "Frame", "Arrow", "Text", "Number", "Blur", "Redact", "Crop", "Undo", "Redo",
-                                          "Delete", "Copy", "Copy text", "Save", "Save as", "< Prev", "Next >",
+                                          "Delete", "Copy", "Paste", "Copy text", "Save", "Save as", "< Prev", "Next >",
                                           "Always on top", "?"]
     pixels = set()
     for act in buttons:
