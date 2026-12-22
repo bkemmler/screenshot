@@ -1,6 +1,6 @@
 # Requirements specification `screenshot`
 
-As of 2026-12-22, document version 9 (F-74 to F-78 added, implemented and accepted on Linux; version 8: F-18, F-29, F-45 added to M5 after a third alignment; version 7: M5 implemented; M3 and M4 accepted on Linux; version 4: F-05 refined after a second alignment: F-05, F-06, F-17,
+As of 2026-12-22, document version 10 (F-79 added and implemented; version 9: F-74 to F-78 added, implemented and accepted on Linux; version 8: F-18, F-29, F-45 added to M5 after a third alignment; version 7: M5 implemented; M3 and M4 accepted on Linux; version 4: F-05 refined after a second alignment: F-05, F-06, F-17,
 F-25, F-27, F-28, F-32, F-36).
 Basis: the alignment of 2026-12-18 (questions Q1 to Q40), the alignment on F-05 of the same
 day (questions Q1 to Q17) and the [feasibility report](Machbarkeit.md) (German).
@@ -167,6 +167,12 @@ an icon of their own and a line in the key help.
 | F-77 | **Repeat last region** (`Ctrl+Alt+G`): captures the same area again at once, then like Region (`…_region.png`, clipboard, editor). The area is stored in the settings file and survives a restart; only Region and Delayed region are remembered. If there is none yet or it no longer fits its screen: a message, then the normal selection. | ✅ Linux (1.8.0, approved by the client on 2026-12-22); macOS and Windows open | added 2026-12-22 (Claude Opus 5.6); decisions under "M6: state and deviations" |
 | F-78 | **Paste** (`Ctrl+V` or the toolbar button "Paste" next to "Copy"): opens an image from the clipboard, or an image file copied in the file manager, as a new capture `YYYY-MM-DD_HH-MM-SS_paste.png` that the strip lists. Open annotations are saved first (F-36); the clipboard stays unchanged. Without an image: only a message in the status bar. While a caption is edited, `Ctrl+V` pastes text into it. No dialog for opening files. | ✅ Linux (1.8.0, approved by the client on 2026-12-22); macOS and Windows open | added 2026-12-22 (Claude Opus 5.6); decisions under "M6: state and deviations" |
 
+Agreed with the client on 2026-12-22 for version 1.9 (macOS only):
+
+| No. | Requirement | Status | Note |
+|---|---|---|---|
+| F-79 | **All macOS permissions at the start:** if Screen Recording, Accessibility or Input Monitoring is missing, one window at the start lists all three with their purpose and state. "Allow..." next to a missing one shows the system prompt and opens its page in System Settings; one restart at the end, with a "Quit screenshot" button. Nothing appears if all are allowed. Without Screen Recording the window comes at every start; if only the others are missing, until "Later" is clicked, then again with the next version. The messages of Steps and Scrolling stay. | 🔧 implemented (1.9.0) | added 2026-12-22 (Claude Opus 5.6); decisions under "M6: state and deviations" |
+
 ### 3.12 README pictures
 
 | No. | Requirement | Status | Note |
@@ -224,7 +230,7 @@ All milestones are implemented with the model **Claude Opus 5.5** (the client's 
 of 2026-12-18). The session that produced the alignment, the prototype and this specification
 (Claude Fable 5.2) commissions Opus 5.5 per milestone, checks the result against this
 document and hands over the acceptance test. Implementation commits carry
-`Co-Authored-By: Claude Opus 5.5`. Version 1.8 (F-74 to F-78) is implemented by
+`Co-Authored-By: Claude Opus 5.5`. Versions 1.8 and 1.9 (F-74 to F-79) are implemented by
 **Claude Opus 5.6**, after the client switched the model on 2026-12-22.
 
 | No. | Implemented by | Status | Version | Commit | Client acceptance |
@@ -411,6 +417,7 @@ after a restart; zoom and keyboard are not logged.
 | F-77 | Version 1.8.0, `7e180a7` (Claude Opus 5.6). The area is stored as `last_region` with the screen's name. Not checked: real desktop, a screen really unplugged, Windows, macOS. | client's test |
 | F-78 | Version 1.8.0, `37c1b34` (Claude Opus 5.6). Of several copied files the first one is opened; transparent areas turn white. Not checked: pasting from real programs and file managers, Windows, macOS. | client's test |
 | F-74 to F-78 | 264 automatic tests green on Linux with all five; README pictures rendered again (new toolbar icons, new fields of the settings dialog). No CI run yet. Accepted by the client on Linux on 2026-12-22 ("passt", without a report on single points). | Windows and macOS |
+| F-79 | Version 1.9.0 (Claude Opus 5.6). Only the "Later" button counts as an answer (stored as `permissions_asked`), not closing the window: macOS offers to restart the program after Screen Recording was allowed, and the window must then come back for the other two. The window stays on top, because a tray program has no Dock icon to find it again. It replaces the former warning about Screen Recording. Not checked: the real prompts and pages of System Settings on macOS. | client's test on macOS |
 
 ## 8. Open points and risks
 

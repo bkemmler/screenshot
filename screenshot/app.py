@@ -1196,15 +1196,11 @@ class SettingsDialog(QtWidgets.QDialog):
 
 def mac_screen_capture_allowed():
     """macOS: without the Screen Recording permission, grabs silently show only the desktop
-    background. Preflight checks without a prompt; Request shows the system prompt (once)."""
+    background. Preflight checks without a prompt."""
     try:
         cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
-        cg.CGPreflightScreenCaptureAccess.restype = cg.CGRequestScreenCaptureAccess.restype = ctypes.c_bool
-        allowed = cg.CGPreflightScreenCaptureAccess()
-        log.info("macOS Screen Recording permission: %s", allowed)
-        if not allowed:
-            cg.CGRequestScreenCaptureAccess()
-        return allowed
+        cg.CGPreflightScreenCaptureAccess.restype = ctypes.c_bool
+        return cg.CGPreflightScreenCaptureAccess()
     except Exception:
         log.exception("could not check the macOS Screen Recording permission")
         return True  # unknown: do not nag; the grab log lines still show a blank capture
@@ -1235,6 +1231,90 @@ def mac_accessibility_allowed():
         return True  # unknown: try; the log then shows whether anything moved
 
 
+MAC_PERMISSIONS = {  # F-79: name in System Settings: (what needs it, its page there)
+    "Screen Recording": ("all captures", "Privacy_ScreenCapture"),
+    "Accessibility": ("Scrolling", "Privacy_Accessibility"),
+    "Input Monitoring": ("Steps, and Esc or a click to stop Scrolling", "Privacy_ListenEvent")}
+
+
+def mac_request(name):
+    """macOS: show the system prompt for a permission, which also adds screenshot to its list, and
+    open that page: macOS prompts only once, and only the user can switch the permission on."""
+    log.info("macOS %s permission requested", name)
+    try:
+        if name == "Accessibility":
+            import HIServices  # comes with pynput
+            HIServices.AXIsProcessTrustedWithOptions({HIServices.kAXTrustedCheckOptionPrompt: True})
+        else:
+            cg = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+            request = cg.CGRequestScreenCaptureAccess if name == "Screen Recording" else cg.CGRequestListenEventAccess
+            request.restype = ctypes.c_bool
+            request()
+    except Exception:  # the page still opens, there screenshot can be added with +
+        log.exception("could not request the macOS %s permission", name)
+    url = "x-apple.systempreferences:com.apple.preference.security?" + MAC_PERMISSIONS[name][1]
+    if not QtGui.QDesktopServices.openUrl(QtCore.QUrl(url)):
+        log.error("could not open %s", url)
+
+
+class MacPermissions(QtWidgets.QDialog):
+    """F-79: all macOS permissions in one window at the start, each missing one with a button."""
+
+    def __init__(self, states, settings_path):
+        # on top: a tray program has no Dock icon to find the window again behind System Settings
+        super().__init__(None, Qt.WindowType.Dialog | Qt.WindowType.WindowStaysOnTopHint)
+        self.settings_path = settings_path
+        self.setWindowTitle("screenshot: macOS permissions")
+        layout = QtWidgets.QVBoxLayout(self)
+        layout.addWidget(QtWidgets.QLabel("screenshot needs these permissions. Click Allow... and switch screenshot on in"
+                                          " System Settings, one after the other.", wordWrap=True))
+        grid = QtWidgets.QGridLayout()
+        layout.addLayout(grid)
+        self.allow = {}
+        for row, (name, allowed) in enumerate(states.items()):
+            grid.addWidget(QtWidgets.QLabel(f"<b>{name}</b><br>for {MAC_PERMISSIONS[name][0]}"), row, 0)
+            if allowed:
+                grid.addWidget(QtWidgets.QLabel("✓ allowed"), row, 1)
+            else:
+                button = self.allow[name] = QtWidgets.QPushButton("Allow...", autoDefault=False)
+                button.clicked.connect(lambda _=False, n=name: mac_request(n))
+                grid.addWidget(button, row, 1)
+        layout.addWidget(QtWidgets.QLabel("When all are switched on, quit screenshot and start it again: macOS applies"
+                                          " them only then. If a switch is already on, it belongs to an older version:"
+                                          " remove screenshot from that list with the minus button and click Allow...",
+                                          wordWrap=True))
+        buttons = QtWidgets.QDialogButtonBox()
+        self.quit = buttons.addButton("Quit screenshot", QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
+        self.later = buttons.addButton("Later", QtWidgets.QDialogButtonBox.ButtonRole.RejectRole)
+        self.quit.clicked.connect(QtWidgets.QApplication.quit)
+        self.later.clicked.connect(self.ask_later)
+        layout.addWidget(buttons)
+
+    def ask_later(self):
+        """Only this button counts as an answer: macOS itself restarts screenshot after Screen
+        Recording was allowed, and then the window must come back for the other permissions."""
+        try:
+            update_settings(self.settings_path, {"permissions_asked": VERSION})
+        except (OSError, ValueError):  # the window comes back at the next start
+            log.exception("could not store the answer in %s", self.settings_path)
+        self.reject()
+
+
+def mac_permissions(settings, settings_path):
+    """F-79: the window if a permission is missing, else None. Without Screen Recording it comes at
+    every start; if only the others are missing, until Later was clicked in this version."""
+    states = {"Screen Recording": mac_screen_capture_allowed(), "Accessibility": mac_accessibility_allowed(),
+              "Input Monitoring": mac_listen_allowed()}
+    log.info("macOS permissions: %s", states)
+    if all(states.values()) or (states["Screen Recording"] and settings["permissions_asked"] == VERSION):
+        return None
+    window = MacPermissions(states, settings_path)
+    window.show()  # non-modal: the tray starts anyway
+    window.raise_()
+    window.activateWindow()
+    return window
+
+
 def main():
     folder = config_dir()
     setup_logging(folder)
@@ -1256,17 +1336,10 @@ def main():
                                        "Wayland is not supported. Please log in with an X11 session.")
         return 1
 
-    box = None
-    if sys.platform == "darwin" and not mac_screen_capture_allowed():
-        box = QtWidgets.QMessageBox(
-            QtWidgets.QMessageBox.Icon.Warning, "screenshot",
-            "screenshot has no Screen Recording permission, so captures show only the desktop"
-            " background.\n\nAllow it in System Settings > Privacy & Security > Screen Recording,"
-            " then quit and restart screenshot.")
-        box.show()  # non-modal: the tray starts anyway
-
     settings_path = folder / "settings.json"
-    _app = App(load_settings(settings_path), settings_path)  # noqa: F841 - must stay referenced
+    settings = load_settings(settings_path)
+    _window = mac_permissions(settings, settings_path) if sys.platform == "darwin" else None  # noqa: F841 - must stay referenced
+    _app = App(settings, settings_path)  # noqa: F841 - must stay referenced
     code = app.exec()
     log.info("screenshot quit")
     return code

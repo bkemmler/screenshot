@@ -65,6 +65,7 @@ def default_settings():
     return {"capture_dir": str(Path(pictures) / "screenshot"),
             "delay": 5,  # F-75: seconds from the selection to the capture of Delayed region, see DELAYS
             "last_region": None,  # F-77: {"screen": name, "rect": [x, y, width, height]}, logical pixels on that screen
+            "permissions_asked": None,  # F-79, macOS: the version whose permissions window was closed with Later
             "hotkeys": {"region": "Ctrl+Alt+R", "delay": "Ctrl+Alt+D", "last": "Ctrl+Alt+G", "text": "Ctrl+Alt+O", "window": "Ctrl+Alt+W",
                         "fullscreen": "Ctrl+Alt+F", "steps": "Ctrl+Alt+S", "scroll": "Ctrl+Alt+L",
                         "editor": "Ctrl+Alt+E"},
@@ -145,6 +146,7 @@ def load_settings(path):
         result["last_region"] = {"screen": last["screen"], "rect": rect}
     elif last is not None:
         log.error("settings: last_region needs a screen name and a rect [x, y, width, height], ignored")
+    result["permissions_asked"] = data.get("permissions_asked")  # only compared with VERSION, so any value is safe
     hotkeys = data.get("hotkeys", {})
     if not isinstance(hotkeys, dict):
         log.error("settings: hotkeys must be an object, using defaults")

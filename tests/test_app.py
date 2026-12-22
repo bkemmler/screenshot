@@ -9,7 +9,7 @@ from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from screenshot import app as app_module
 from screenshot import autostart
-from screenshot.core import default_settings
+from screenshot.core import default_settings, load_settings
 
 Qt = QtCore.Qt
 
@@ -635,6 +635,87 @@ def test_steps_macos_listen_permission(qapp, tmp_path, monkeypatch, fake_pynput,
     assert (a.box is not None and "cannot see your clicks" in a.box.text()) == warns
     monkeypatch.setattr(sys, "platform", "linux")
     a.capture("steps")
+
+
+# --- macOS permissions at the start (F-79) ---------------------------------------------------
+
+def permissions(monkeypatch, screen, accessibility, listen):
+    monkeypatch.setattr(app_module, "mac_screen_capture_allowed", lambda: screen)
+    monkeypatch.setattr(app_module, "mac_accessibility_allowed", lambda: accessibility)
+    monkeypatch.setattr(app_module, "mac_listen_allowed", lambda: listen)
+
+
+def test_mac_permissions_window(qapp, tmp_path, monkeypatch):
+    path = tmp_path / "settings.json"
+    path.write_text('{"delay": 7}', encoding="utf-8")
+    asked = []
+    monkeypatch.setattr(app_module, "mac_request", asked.append)
+    permissions(monkeypatch, True, True, True)
+    assert app_module.mac_permissions(load_settings(path), path) is None
+
+    permissions(monkeypatch, True, False, False)
+    w = app_module.mac_permissions(load_settings(path), path)
+    assert w.isVisible() and not w.isModal() and list(w.allow) == ["Accessibility", "Input Monitoring"]
+    w.allow["Accessibility"].click()
+    w.allow["Input Monitoring"].click()
+    assert asked == ["Accessibility", "Input Monitoring"] and w.isVisible()
+    w.close()  # no answer, as when macOS restarts screenshot: comes back
+    w = app_module.mac_permissions(load_settings(path), path)
+    w.later.click()
+    assert not w.isVisible() and json.loads(path.read_text(encoding="utf-8")) == {"delay": 7, "permissions_asked": app_module.VERSION}
+    assert app_module.mac_permissions(load_settings(path), path) is None
+
+    permissions(monkeypatch, False, True, True)  # no capture works without this one: every start
+    w = app_module.mac_permissions(load_settings(path), path)
+    assert list(w.allow) == ["Screen Recording"]
+    w.close()
+    permissions(monkeypatch, True, False, True)  # the next version asks again
+    monkeypatch.setattr(app_module, "VERSION", "99.0.0")
+    w = app_module.mac_permissions(load_settings(path), path)
+    assert w is not None
+    w.close()
+
+
+def test_mac_permissions_later_with_broken_settings(qapp, tmp_path, monkeypatch, caplog):
+    path = tmp_path / "settings.json"
+    path.write_text("{broken", encoding="utf-8")
+    permissions(monkeypatch, True, False, True)
+    w = app_module.mac_permissions(load_settings(path), path)
+    w.later.click()
+    assert not w.isVisible() and "could not store the answer" in caplog.text
+    assert path.read_text(encoding="utf-8") == "{broken"
+
+
+@pytest.mark.parametrize("name, call", [("Screen Recording", "CGRequestScreenCaptureAccess"),
+                                        ("Input Monitoring", "CGRequestListenEventAccess"),
+                                        ("Accessibility", "AXIsProcessTrustedWithOptions")])
+@pytest.mark.parametrize("fails", [False, True])
+def test_mac_request(qapp, monkeypatch, caplog, name, call, fails):
+    calls, urls = [], []
+
+    def record(*args):
+        calls.append(args)
+        if fails:
+            raise OSError("no such call")
+    system = types.SimpleNamespace(**{call: record}, kAXTrustedCheckOptionPrompt="prompt")
+    monkeypatch.setattr(app_module.ctypes, "CDLL", lambda path: system)
+    monkeypatch.setitem(sys.modules, "HIServices", system)
+    monkeypatch.setattr(QtGui.QDesktopServices, "openUrl", lambda url: urls.append(url.toString()) or True)
+    app_module.mac_request(name)
+    assert calls == [({"prompt": True},) if name == "Accessibility" else ()]
+    assert urls == ["x-apple.systempreferences:com.apple.preference.security?" + app_module.MAC_PERMISSIONS[name][1]]
+    assert ("could not request" in caplog.text) == fails  # the page opens anyway
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="asks the real macOS")
+def test_mac_calls_exist(qapp, caplog):
+    import HIServices
+    assert callable(HIServices.AXIsProcessTrustedWithOptions) and HIServices.kAXTrustedCheckOptionPrompt
+    cg = app_module.ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+    assert cg.CGRequestScreenCaptureAccess and cg.CGRequestListenEventAccess  # looked up only: no prompt
+    for check in (app_module.mac_screen_capture_allowed, app_module.mac_accessibility_allowed, app_module.mac_listen_allowed):
+        assert check() in (True, False)
+    assert "could not check" not in caplog.text
 
 
 def test_steps_without_pynput_backend_warns(qapp, tmp_path, monkeypatch, caplog):

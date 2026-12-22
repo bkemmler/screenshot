@@ -1,7 +1,7 @@
 # screenshot
 
 Snagit-like capture tool for Linux (X11), macOS and Windows: press a hotkey, capture, annotate,
-paste. It runs in the tray and needs no installation. **Version 1.8.0**
+paste. It runs in the tray and needs no installation. **Version 1.9.0**
 
 ![The editor with a frame, an arrow, a number, a text and a blurred column; the strip of recent captures below](docs/images/editor.png)
 
@@ -73,21 +73,22 @@ The builds are **not signed**, so each system asks once for confirmation.
    down and click **Open Anyway** next to the message about `screenshot`.
 3. If macOS says the app "is damaged", remove the download quarantine in Terminal:
    `xattr -dr com.apple.quarantine /path/to/screenshot.app`
-4. **Screen Recording permission:** without it, captures show only the desktop
-   background. On the first start macOS asks; otherwise screenshot shows a warning. Allow
-   it in System Settings > Privacy & Security > Screen Recording (macOS 15+: "Screen &
-   System Audio Recording"), then quit and restart screenshot. Because the build is not
-   signed, macOS may ask again after each new version.
-5. **Accessibility and Input Monitoring permission** (only for Steps and Scrolling): Steps
-   listens to mouse clicks, which macOS allows only with these permissions. Without them the
-   recording runs but makes no step images; about 1.5 seconds after the start screenshot shows a
-   warning and the log has the line `steps: click listener alive ..., macOS Input Monitoring False, ...`.
-   Once a click has made an image, there is no warning.
-   Scrolling sends mouse wheel steps (Accessibility) and listens for `Esc` and clicks (Input Monitoring);
-   without Accessibility it shows a message and saves only the visible region.
-   Allow screenshot in System Settings > Privacy & Security > **Accessibility** and
-   > **Input Monitoring**, then quit and restart screenshot. As with Screen Recording, a new
-   unsigned version may need the permission again.
+4. **Permissions:** if one is missing, a window at the start lists all three. Click **Allow...**
+   next to each missing one and switch screenshot on in System Settings > Privacy & Security;
+   when all are on, click **Quit screenshot** and start it again.
+
+   | Permission | Needed for | Without it |
+   |---|---|---|
+   | Screen Recording (macOS 15+: "Screen & System Audio Recording") | all captures | captures show only the desktop background |
+   | Accessibility | Scrolling (sends mouse wheel steps) | a message, only the visible region is saved |
+   | Input Monitoring | Steps (sees your clicks), and stopping Scrolling with `Esc` or a click | Steps makes no images and warns after about 1.5 seconds |
+
+   macOS may offer to restart screenshot after you allowed Screen Recording; accept, the window
+   comes back for the others. If you do not use Steps and Scrolling, click **Later**: without
+   Screen Recording the window still comes at every start, for the other two only again with the
+   next version. macOS lets only you switch a permission on, no program can do it itself.
+5. **After an update** the permissions may be missing again, because the build is not signed. The
+   window at the start then shows it; see the next point if the switches are already on.
 6. **After an update macOS asks again although the switch is on:** the build is signed ad
    hoc, so macOS ties each permission to one build; the switch shown belongs to the old one.
    Remove the stale entries and allow again. Either select `screenshot.app` in each of the
@@ -546,6 +547,7 @@ an update:
   "capture_dir": "/home/you/Pictures/screenshot",
   "delay": 5,
   "last_region": null,
+  "permissions_asked": null,
   "hotkeys": {
     "region": "Ctrl+Alt+R",
     "delay": "Ctrl+Alt+D",
@@ -577,6 +579,8 @@ an update:
 - `last_region`: written by Region and Delayed region for Repeat last region, e.g.
   `{"screen": "DP-1", "rect": [100, 200, 640, 360]}`: the screen's name and the area on it
   (x, y, width, height from the screen's top left corner, before scaling).
+- `permissions_asked`: macOS only, the version in which you clicked **Later** in the permissions
+  window. Set it to `null` to see the window again while a permission is missing.
 - `steps.ring` / `steps.number`: `true` or `false`; switch the click ring and the step
   number in Steps images on or off independently.
 - `editor`: written by the editor itself whenever you change a tool style, Always on
@@ -705,7 +709,7 @@ step size, the end, stopping by `Esc`, hotkey and click, mouse moves that only p
 back, the refused low rectangle), Region as text (only the text of the selection, no file, no
 editor, the clipboard kept without a result), Repeat last region (after a restart, and when the
 area no longer fits), Delayed region (selection, countdown, cancel, ignored shortcuts, a screen
-unplugged meanwhile), the tray icon click, and the editor (all tools driven with
+unplugged meanwhile), the macOS permissions window, the tray icon click, and the editor (all tools driven with
 simulated mouse and keys, undo/redo, blur, redact, crop, saving rules, Steps paging, strip with
 click, `Enter` and `Space`, strip pages with their triangles and arrow keys, settings memory, Open editor with and without captures and while
 capturing, zoom keys and wheel, middle-button panning, drawing while zoomed, strip sizes
