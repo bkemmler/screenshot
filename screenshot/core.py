@@ -55,14 +55,15 @@ def parse_hotkey(text, modifiers, keys):
 PALETTE = ["#e61e1e", "#ffd400", "#2fb344", "#1e6fe6", "#000000", "#ffffff"]  # red yellow green blue black white
 SIZES = {"frame": [2, 4, 8], "arrow": [2, 4, 8], "text": [16, 24, 36], "number": [16, 24, 36]}
 THUMBS = [(120, 72), (180, 108), (240, 144), (300, 180)]  # thumbnail sizes of the editor strip (F-62)
-LABELS = {"region": "Region", "text": "Region as text", "window": "Window", "fullscreen": "Fullscreen",
+LABELS = {"region": "Region", "last": "Repeat last region", "text": "Region as text", "window": "Window", "fullscreen": "Fullscreen",
           "steps": "Steps", "scroll": "Scrolling", "editor": "Open editor"}  # global shortcuts; F-60: not a capture, capture() hands it to show_editor()
 
 
 def default_settings():
     pictures = QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.StandardLocation.PicturesLocation)
     return {"capture_dir": str(Path(pictures) / "screenshot"),
-            "hotkeys": {"region": "Ctrl+Alt+R", "text": "Ctrl+Alt+O", "window": "Ctrl+Alt+W",
+            "last_region": None,  # F-77: {"screen": name, "rect": [x, y, width, height]}, logical pixels on that screen
+            "hotkeys": {"region": "Ctrl+Alt+R", "last": "Ctrl+Alt+G", "text": "Ctrl+Alt+O", "window": "Ctrl+Alt+W",
                         "fullscreen": "Ctrl+Alt+F", "steps": "Ctrl+Alt+S", "scroll": "Ctrl+Alt+L",
                         "editor": "Ctrl+Alt+E"},
             "steps": {"ring": True, "number": True},  # click mark in step images (F-14)
@@ -130,6 +131,13 @@ def load_settings(path):
         result["capture_dir"] = data["capture_dir"]
     elif "capture_dir" in data:
         log.error("settings: capture_dir must be a non-empty string, using %s", settings["capture_dir"])
+    last = data.get("last_region")
+    rect = last.get("rect") if isinstance(last, dict) else None
+    if (isinstance(rect, list) and [type(v) for v in rect] == [int] * 4 and min(rect) >= 0
+            and min(rect[2:]) > 0 and max(rect) < 2**30 and isinstance(last.get("screen"), str)):
+        result["last_region"] = {"screen": last["screen"], "rect": rect}
+    elif last is not None:
+        log.error("settings: last_region needs a screen name and a rect [x, y, width, height], ignored")
     hotkeys = data.get("hotkeys", {})
     if not isinstance(hotkeys, dict):
         log.error("settings: hotkeys must be an object, using defaults")

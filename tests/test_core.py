@@ -248,8 +248,8 @@ def test_settings_missing_file_is_created_with_defaults(qapp, tmp_path):
 def test_default_settings(qapp):
     s = default_settings()
     assert Path(s["capture_dir"]).name == "screenshot"
-    assert s["hotkeys"] == {"region": "Ctrl+Alt+R", "text": "Ctrl+Alt+O", "window": "Ctrl+Alt+W",
-                            "fullscreen": "Ctrl+Alt+F", "steps": "Ctrl+Alt+S", "scroll": "Ctrl+Alt+L",
+    assert s["hotkeys"] == {"region": "Ctrl+Alt+R", "last": "Ctrl+Alt+G", "text": "Ctrl+Alt+O",
+                            "window": "Ctrl+Alt+W", "fullscreen": "Ctrl+Alt+F", "steps": "Ctrl+Alt+S", "scroll": "Ctrl+Alt+L",
                             "editor": "Ctrl+Alt+E"}
     assert s["steps"] == {"ring": True, "number": True}
     assert s["editor"]["strip"] == 120
@@ -262,8 +262,21 @@ def test_settings_file_of_0_2_gets_the_new_defaults(qapp, tmp_path):
     s = load_settings(path)
     assert s["hotkeys"] == {"region": "Alt+X", "window": "Ctrl+Alt+W", "fullscreen": "Alt+Y", "steps": "Ctrl+Alt+S",
                             "scroll": "Ctrl+Alt+L", "editor": "Ctrl+Alt+E",  # F-60, F-73: older files get the new ones
-                            "text": "Ctrl+Alt+O"}
+                            "text": "Ctrl+Alt+O", "last": "Ctrl+Alt+G"}
     assert s["steps"] == {"ring": True, "number": True}
+
+
+def test_settings_last_region(qapp, tmp_path, caplog):
+    path = tmp_path / "settings.json"
+    good = {"screen": "DP-1", "rect": [0, 20, 300, 200]}
+    path.write_text(json.dumps({"last_region": good}), encoding="utf-8")
+    assert load_settings(path)["last_region"] == good and not caplog.text
+    for bad in ([0, 0, 5, 5], {"rect": [0, 0, 5, 5]}, {"screen": "DP-1", "rect": [0, 0, 5]},
+                {"screen": "DP-1", "rect": [0, 0, True, 5]}, {"screen": "DP-1", "rect": [0, 0, 0, 5]},
+                {"screen": "DP-1", "rect": [-1, 0, 5, 5]}, {"screen": "DP-1", "rect": [0, 0, 5, 10**12]}):
+        caplog.clear()
+        path.write_text(json.dumps({"last_region": bad}), encoding="utf-8")
+        assert load_settings(path)["last_region"] is None and "last_region needs" in caplog.text
 
 
 def test_settings_strip_size(qapp, tmp_path, caplog):

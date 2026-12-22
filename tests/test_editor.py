@@ -1553,6 +1553,10 @@ def test_a_failing_recognition_is_reported_with_its_stderr(ed_with, tmp_path, mo
     recognise(e)
     assert e.statusBar().currentMessage() == "Text recognition failed, details in the log"
     assert "exit code 0 (NormalExit), result file missing" in caplog.text
+    crash = "import os, sys; open(sys.argv[1], 'w').write('secret text'); os._exit(3)"
+    monkeypatch.setattr(ocr, "command", lambda png, txt: (sys.executable, ["-c", crash, txt]))  # dies after writing
+    recognise(e)
+    assert "exit code 3 (NormalExit), result file written" in caplog.text and "secret text" not in caplog.text
     monkeypatch.setattr(ocr, "command", lambda png, txt: (str(tmp_path / "missing" / "screenshot"), []))
     e.ocr_action.trigger()  # not recognise(): Windows reports the failed start before trigger returns
     wait_done(e)

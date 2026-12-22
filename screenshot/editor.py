@@ -1492,8 +1492,11 @@ class Editor(QtWidgets.QMainWindow):
         if failure is None and (proc.exitStatus() != QtCore.QProcess.ExitStatus.NormalExit or proc.exitCode()
                                 or not result_found):  # recognise() always writes its result file
             failure = "Text recognition failed, details in the log"
+            normal = proc.exitStatus() == QtCore.QProcess.ExitStatus.NormalExit
             log.error("editor: text recognition ended with exit code %d (%s), result file %s:\n%s%s",
-                      proc.exitCode(), proc.exitStatus().name, "written" if result_found else "missing", out, err)
+                      proc.exitCode(), proc.exitStatus().name, "written" if result_found else "missing",
+                      out if normal and proc.exitCode() == 1 else "",  # its error; else recognised text (F-74: never logged)
+                      err)
         if failure:
             log.error("editor: %s", failure)
             report(failure)

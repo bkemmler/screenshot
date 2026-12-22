@@ -267,9 +267,9 @@ def test_grab_logs_what_a_blank_capture_needs(qapp, caplog):
 def test_tray_menu_offers_all_modes(qapp, tmp_path, monkeypatch):
     a = make_app(tmp_path, monkeypatch)
     labels = [act.text() for act in a.menu.actions() if act.text()]
-    assert labels[:7] == ["Region\tCtrl+Alt+R", "Region as text\tCtrl+Alt+O", "Window\tCtrl+Alt+W",
-                          "Fullscreen\tCtrl+Alt+F", "Steps\tCtrl+Alt+S", "Scrolling\tCtrl+Alt+L",
-                          "Open editor\tCtrl+Alt+E"]
+    assert labels[:8] == ["Region\tCtrl+Alt+R", "Repeat last region\tCtrl+Alt+G", "Region as text\tCtrl+Alt+O",
+                          "Window\tCtrl+Alt+W", "Fullscreen\tCtrl+Alt+F", "Steps\tCtrl+Alt+S",
+                          "Scrolling\tCtrl+Alt+L", "Open editor\tCtrl+Alt+E"]
 
 
 # --- region as text (F-74) ------------------------------------------------------------------
@@ -337,6 +337,43 @@ def test_region_as_text_without_text_keeps_the_clipboard_and_the_editor(qapp, tm
     select(a.selector, 10, 10, 200, 100)
     assert "not available" in messages[1] and QtGui.QGuiApplication.clipboard().text() == "before"
     assert len(list((tmp_path / "out").iterdir())) == 1  # only the fullscreen capture
+
+
+# --- repeat last region (F-77) --------------------------------------------------------------
+
+def test_repeat_last_region(qapp, tmp_path, monkeypatch):
+    screens = two_screens(monkeypatch)
+    pointer(monkeypatch, 150, 40)
+    a = make_app(tmp_path, monkeypatch)
+    messages = tray_messages(a, monkeypatch)
+    a.capture("last")  # none yet: the normal selection
+    assert "no last region yet" in messages[0]
+    select(a.selector, 10, 20, 60, 50)
+    a.capture("text")  # not remembered
+    QtTest.QTest.qWait(app_module.HIDE_DELAY_MS + 100)
+    select(a.selector, 0, 0, 90, 70)
+    a.editor.stop_ocr()
+    a.editor.hide()
+    a = app_module.App(app_module.load_settings(tmp_path / "settings.json"), tmp_path / "settings.json")  # a restart
+    a.out = tmp_path / "again"
+    messages = tray_messages(a, monkeypatch)
+    screens[1].color = QtGui.QColor("red")
+    pointer(monkeypatch, 50, 40)  # the pointer does not matter
+    a.capture("last")
+    assert a.selector is None and a.editor.isVisible() and messages == []
+    img = QtGui.QImage(str(next((tmp_path / "again").glob("*_region.png"))))
+    assert img.size() == QtCore.QSize(50, 30) and img.pixelColor(5, 5) == QtGui.QColor("red")
+    assert QtGui.QGuiApplication.clipboard().image().size() == img.size()
+    a.editor.hide()
+    screens[1].geometry = lambda: QtCore.QRect(100, 0, 55, 80)  # a lower resolution
+    a.capture("last")
+    assert "no longer fits" in messages[0] and a.selector is not None
+    QtTest.QTest.keyClick(a.selector, Qt.Key.Key_Escape)
+    del screens[1]  # unplugged
+    a.capture("last")
+    assert "no longer fits" in messages[1]
+    QtTest.QTest.keyClick(a.selector, Qt.Key.Key_Escape)
+    assert len(list((tmp_path / "again").iterdir())) == 1
 
 
 # --- window mode (F-02) ---------------------------------------------------------------------
@@ -846,7 +883,7 @@ class ReservingHotkeys(QtCore.QObject):
 
 
 NEW_KEYS = {"region": "Ctrl+Shift+1", "window": "Ctrl+Shift+2", "fullscreen": "Ctrl+Shift+3", "steps": "Ctrl+Shift+4",
-            "scroll": "Ctrl+Shift+6", "editor": "Ctrl+Shift+5", "text": "Ctrl+Shift+7"}
+            "scroll": "Ctrl+Shift+6", "editor": "Ctrl+Shift+5", "text": "Ctrl+Shift+7", "last": "Ctrl+Shift+8"}
 
 
 @pytest.fixture
@@ -884,8 +921,8 @@ def test_changed_shortcuts_work_at_once_and_are_stored(settings_app, tmp_path):
     a = settings_app
     assert apply(a, tmp_path) == []
     assert ReservingHotkeys.active == NEW_KEYS and a.settings["hotkeys"] == NEW_KEYS
-    assert [act.text() for act in a.menu.actions()][:7] == [
-        "Region\tCtrl+Shift+1", "Region as text\tCtrl+Shift+7", "Window\tCtrl+Shift+2", "Fullscreen\tCtrl+Shift+3",
+    assert [act.text() for act in a.menu.actions()][:8] == [
+        "Region\tCtrl+Shift+1", "Repeat last region\tCtrl+Shift+8", "Region as text\tCtrl+Shift+7", "Window\tCtrl+Shift+2", "Fullscreen\tCtrl+Shift+3",
         "Steps\tCtrl+Shift+4", "Scrolling\tCtrl+Shift+6", "Open editor\tCtrl+Shift+5"]
     a.hotkeys.triggered.emit("region")  # the new object is connected
     assert a.selector is not None

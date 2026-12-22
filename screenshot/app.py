@@ -838,6 +838,15 @@ class App(QtCore.QObject):
                 self.deliver(grab(screens[0]), mode)
                 return
             self.selector = ScreenPicker(screens)
+        elif mode == "last":  # F-77
+            screen, rect, problem = self.last_region()
+            if problem:
+                log.info("last: %s", problem)
+                self.capture("region")
+                self.tray.showMessage("screenshot", problem)  # after the grab, so it is not in the image
+            else:
+                self.deliver(crop(grab(screen), rect), "region")
+            return
         elif mode == "window":  # F-02
             try:
                 native = windowlist.list_windows()  # before any overlay exists
@@ -870,7 +879,28 @@ class App(QtCore.QObject):
             self.editor_back()
             self.editor.read_text(enlarged(pixmap.toImage()), lambda message: self.tray.showMessage("screenshot", message))
         else:
+            if mode == "region":
+                self.remember_region(selector.screen_, selector.sel)
             self.deliver(pixmap, mode)
+
+    def remember_region(self, screen, sel):
+        """F-77: kept in the settings file for Repeat last region."""
+        self.settings["last_region"] = {"screen": screen.name(), "rect": list(sel.getRect())}
+        try:
+            update_settings(self.settings_path, {"last_region": self.settings["last_region"]})
+        except (OSError, ValueError):  # the capture goes on; until Quit the region is known anyway
+            log.exception("could not store the last region in %s", self.settings_path)
+
+    def last_region(self):
+        """F-77: (screen, rect on it, None), or (None, None, user-readable reason)."""
+        last = self.settings["last_region"]
+        if last is None:
+            return None, None, "There is no last region yet. Select one now."
+        rect = QtCore.QRect(*last["rect"])
+        for screen in QtGui.QGuiApplication.screens():
+            if screen.name() == last["screen"] and QtCore.QRect(QtCore.QPoint(), screen.geometry().size()).contains(rect):
+                return screen, rect, None
+        return None, None, "The last region no longer fits its screen. Select a new one."
 
     def start_scroll(self, screen, sel, visible):
         """F-73; `visible` is the selected part of the frozen screen, saved if scrolling is impossible."""
