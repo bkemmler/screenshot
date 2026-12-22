@@ -63,7 +63,7 @@ LABELS = {"region": "Region", "delay": "Delayed region", "last": "Repeat last re
 def default_settings():
     pictures = QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.StandardLocation.PicturesLocation)
     return {"capture_dir": str(Path(pictures) / "screenshot"),
-            "delay": 5,  # F-75: seconds before Delayed region freezes the screen, see DELAYS
+            "delay": 5,  # F-75: seconds from the selection to the capture of Delayed region, see DELAYS
             "last_region": None,  # F-77: {"screen": name, "rect": [x, y, width, height]}, logical pixels on that screen
             "hotkeys": {"region": "Ctrl+Alt+R", "delay": "Ctrl+Alt+D", "last": "Ctrl+Alt+G", "text": "Ctrl+Alt+O", "window": "Ctrl+Alt+W",
                         "fullscreen": "Ctrl+Alt+F", "steps": "Ctrl+Alt+S", "scroll": "Ctrl+Alt+L",

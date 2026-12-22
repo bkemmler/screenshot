@@ -105,7 +105,7 @@ offered when running from source, see [Autostart](#autostart).
 | Default | Action |
 |---|---|
 | `Ctrl+Alt+R` | Region: drag a rectangle on the frozen screen image. With several screens the frozen image follows the pointer: the screen it enters freezes at that moment, the one it leaves runs live again (and freezes anew when the pointer returns). While the mouse button is held the screen does not change, so a selection lies within one screen. `Esc` or right click cancels. |
-| `Ctrl+Alt+D` | Delayed region: for menus, tooltips and other things that disappear on a key press. A countdown (5 seconds, 1 to 30 in the [settings](#settings-dialog)) runs at the bottom right of the screen with the pointer; it takes no focus, lets clicks through and is not in the image. Meanwhile open what you want to capture. At 0 the screen freezes and you drag the rectangle in the frozen image, as for Region. `Ctrl+Alt+D` again during the countdown cancels it (`Esc` does not, it belongs to the open menu). On Linux an open menu can block the mouse; then the whole screen is captured at once, a tray message says so, and you crop it in the editor. |
+| `Ctrl+Alt+D` | Delayed region: for menus, tooltips and other things that disappear on a key press. First drag the rectangle as for Region. Then a countdown (5 seconds, 1 to 30 in the [settings](#settings-dialog)) runs at the bottom right of the screen with the pointer, and a red frame shows the area; both take no focus, let clicks through and are not in the image. Meanwhile open what you want to capture. At 0 the area is captured as it looks then, and saved and opened as for Region. `Ctrl+Alt+D` again during the countdown cancels it (`Esc` does not, it belongs to the open menu). |
 | `Ctrl+Alt+G` | Repeat last region: captures the area of the last Region or Delayed region capture again at once, then like Region (saved as `_region.png`, clipboard, editor). The area survives a restart; Region as text, Steps and Scrolling do not change it. If there is none yet, or it no longer fits its screen (lower resolution, screen unplugged), a message says so and the normal selection starts. |
 | `Ctrl+Alt+O` | Region as text: select as for Region; the text in it (German and English) goes to the clipboard. No image is saved and no editor opens; an editor that was open comes back. A tray message gives the number of characters; if there is no text, or the recognition fails or takes longer than 30 seconds, only a message appears and the clipboard stays as it was. The recognition is the one of [Copy text](#editor); its temporary image is deleted right after, and the text is never logged. |
 | `Ctrl+Alt+W` | Window: all screens freeze and dim; the window under the pointer is undimmed with a red border, click it to capture it including its title bar. `Esc` or right click cancels. |
@@ -425,7 +425,7 @@ enough again.
 
 **Always on top:** toolbar toggle, off by default, remembered in the settings file.
 
-While a capture runs (countdown, selection overlay or the capture itself) and during a whole Steps
+While a capture runs (selection overlay, countdown or the capture itself) and during a whole Steps
 recording, the editor is hidden so it is not part of the image; it comes back afterwards,
 also when you cancel the capture.
 
@@ -614,9 +614,8 @@ The Linux build pulls in `evdev` (a dependency of `pynput`, unused by screenshot
 - Linux: holding a hotkey down triggers it repeatedly (X key autorepeat).
 - macOS: the live menu bar may stay above the region overlay, so a drag cannot start there.
 - A region lies within one screen. Mixed scale factors on several monitors are untested.
-- Delayed region on Linux: an open menu usually holds mouse and keyboard, so the whole screen is
-  captured instead of a selection, and the shortcut that cancels the countdown may not
-  arrive while the menu is open.
+- Delayed region on Linux: an open menu usually holds the keyboard, so the shortcut that cancels
+  the countdown may not arrive while the menu is open.
 - Window capture on Linux needs a window manager that publishes `_NET_CLIENT_LIST_STACKING`
   (Cinnamon/Muffin, GNOME, KDE, Xfce do).
 - Steps: the image is taken when the click reaches screenshot, a few milliseconds after the
@@ -670,8 +669,8 @@ bars, the height limit and HiDPI; the flow with a faked wheel, pointer and `Esc`
 step size, the end, stopping by `Esc`, hotkey and click, mouse moves that only put the pointer
 back, the refused low rectangle), Region as text (only the text of the selection, no file, no
 editor, the clipboard kept without a result), Repeat last region (after a restart, and when the
-area no longer fits), Delayed region (countdown, cancel, ignored shortcuts, the whole screen when
-a menu blocks the mouse, faked), the tray icon click, and the editor (all tools driven with
+area no longer fits), Delayed region (selection, countdown, cancel, ignored shortcuts, a screen
+unplugged meanwhile), the tray icon click, and the editor (all tools driven with
 simulated mouse and keys, undo/redo, blur, redact, crop, saving rules, Steps paging, strip with
 click, `Enter` and `Space`, strip pages with their triangles and arrow keys, settings memory, Open editor with and without captures and while
 capturing, zoom keys and wheel, middle-button panning, drawing while zoomed, strip sizes

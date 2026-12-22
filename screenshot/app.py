@@ -120,30 +120,20 @@ def pointer_screen():
     return screen_at(QtGui.QCursor.pos()) or QtGui.QGuiApplication.primaryScreen()
 
 
-def mouse_free(overlay):
-    """F-75: False if an open menu of another program holds the mouse (X11), so that `overlay`
-    would get no click. Windows and macOS have no such grab."""
-    if QtGui.QGuiApplication.platformName() != "xcb":
-        return True
-    handle = overlay.windowHandle()
-    free = handle.setMouseGrabEnabled(True)
-    if free:
-        handle.setMouseGrabEnabled(False)  # only a probe
-    return free
-
-
 class Countdown(QtWidgets.QLabel):
-    """F-75: the seconds left, bottom right on the screen with the pointer. Takes no focus and
-    no clicks, so open menus stay open. Emits `done` once it has disappeared from the screen."""
+    """F-75: the seconds left, bottom right on the screen with the pointer, and a frame around the
+    global logical `rect` that will be captured. Takes no focus and no clicks, so open menus stay
+    open. Emits `done` once it has disappeared from the screen."""
     done = QtCore.Signal()
 
-    def __init__(self, seconds):
+    def __init__(self, seconds, rect):
         super().__init__(None, OVERLAY_FLAGS | Qt.WindowType.Tool | Qt.WindowType.WindowTransparentForInput
                          | Qt.WindowType.WindowDoesNotAcceptFocus)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
         self.setStyleSheet("background: white; color: #e61e1e; border: 1px solid #e61e1e; padding: 4px 10px; font-size: 20px;")
         self.left = seconds
+        self.frame = Frame(rect)
         self.timer = QtCore.QTimer(self, interval=1000)
         self.timer.timeout.connect(self.tick)
         self.show_left()
@@ -162,6 +152,7 @@ class Countdown(QtWidgets.QLabel):
             self.show_left()
         elif self.left == 0:
             self.hide()
+            self.frame.hide()
             self.timer.start(HIDE_DELAY_MS)
         else:
             self.timer.stop()
@@ -170,6 +161,7 @@ class Countdown(QtWidgets.QLabel):
     def cancel(self):
         self.timer.stop()
         self.hide()
+        self.frame.hide()
 
 
 class RegionSelector(QtWidgets.QWidget):
@@ -896,13 +888,6 @@ class App(QtCore.QObject):
                                       f"{self.settings['hotkeys']['steps']}, the tray menu"
                                       + (" or its Stop button." if self.steps.control.isVisible() else "."))
             return
-        if mode == "delay":  # F-75: the countdown leaves the editor enough time to disappear
-            if self.editor.isVisible():
-                self.editor.hide()
-                self.restore_editor = True
-            self.countdown = Countdown(self.settings["delay"])
-            self.countdown.done.connect(self.countdown_done)
-            return
         if self.editor.isVisible():  # F-06: never in the image; hidden through a whole Steps recording
             self.editor.hide()
             self.restore_editor = True
@@ -936,24 +921,21 @@ class App(QtCore.QObject):
             windows = [r for r in (logical_rect(n, scales) for n in native) if r is not None]
             log.info("window: %d windows listed, %d of them on a screen", len(native), len(windows))
             self.selector = ScreenPicker(screens, windows)
-        else:  # region, text, steps, scroll
+        else:  # region, delay, text, steps, scroll
             self.selector = RegionSelector(pointer_screen())
         selector = self.selector
         selector.done.connect(lambda pixmap: self.selection_done(pixmap, mode, selector))
 
     def countdown_done(self):
-        """F-75: freeze the screen, open menus included, and let the user select in the image."""
+        """F-75: capture the region selected before the countdown as it looks now, open menus included."""
         self.countdown = None
-        selector = RegionSelector(pointer_screen())
-        if mouse_free(selector):
-            self.selector = selector
-            selector.done.connect(lambda pixmap: self.selection_done(pixmap, "delay", selector))
-            return
-        log.info("delay: an open menu holds the mouse, capturing the whole screen")
-        selector._finish(None)  # nothing is connected to it yet
-        self.deliver(selector.shot, "fullscreen")
-        self.tray.showMessage("screenshot", "An open menu blocks the selection, so the whole screen was captured. "
-                              "Crop it in the editor.")
+        screen, rect, problem = self.last_region()  # selection_done stored it
+        if problem:  # the screen was unplugged or changed meanwhile
+            log.info("delay: %s", problem)
+            self.tray.showMessage("screenshot", problem)
+            self.editor_back()
+        else:
+            self.deliver(crop(grab(screen), rect), "region")
 
     def selection_done(self, pixmap, mode, selector):
         self.selector = None
@@ -967,10 +949,14 @@ class App(QtCore.QObject):
         elif mode == "text":  # F-74: no file, no editor; it comes back if it was open
             self.editor_back()
             self.editor.read_text(enlarged(pixmap.toImage()), lambda message: self.tray.showMessage("screenshot", message))
+        elif mode == "delay":  # F-75: only the area counts, the image is taken after the countdown
+            self.remember_region(selector.screen_, selector.sel)
+            self.countdown = Countdown(self.settings["delay"],
+                                       selector.sel.translated(selector.screen_.geometry().topLeft()))
+            self.countdown.done.connect(self.countdown_done)
         else:
-            if mode in ("region", "delay"):
+            if mode == "region":
                 self.remember_region(selector.screen_, selector.sel)
-                mode = "region"  # the file name
             self.deliver(pixmap, mode)
 
     def remember_region(self, screen, sel):

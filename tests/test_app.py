@@ -378,74 +378,74 @@ def test_repeat_last_region(qapp, tmp_path, monkeypatch):
 
 # --- delayed region (F-75) ------------------------------------------------------------------
 
-def test_delayed_region_counts_down_and_selects(qapp, tmp_path, monkeypatch, caplog):
+def test_delayed_region_selects_then_counts_down(qapp, tmp_path, monkeypatch, caplog):
     caplog.set_level("INFO", "screenshot")
-    two_screens(monkeypatch)
-    pointer(monkeypatch, 50, 40)
+    screens = two_screens(monkeypatch)
+    pointer(monkeypatch, 150, 40)
     a = make_app(tmp_path, monkeypatch)
     a.settings["delay"] = 2
     a.capture("editor")
     a.hotkeys.triggered.emit("delay")
+    wait_for(lambda: a.selector is not None)
+    assert a.countdown is None and not a.editor.isVisible()  # first the region
+    select(a.selector, 10, 20, 60, 50)
     c = a.countdown
     assert not a.editor.isVisible() and c.isVisible() and c.text() == "Capture in 2 s" and a.selector is None
+    assert not (tmp_path / "out").exists()  # nothing before the end of the countdown
+    assert c.frame.isVisible()
+    assert c.frame.geometry().adjusted(3, 3, -3, -3) == QtCore.QRect(110, 20, 50, 30)  # around the region
     assert c.windowFlags() & Qt.WindowType.WindowTransparentForInput
     assert c.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus
     left = c.x()
-    pointer(monkeypatch, 150, 40)
+    pointer(monkeypatch, 50, 40)
     a.capture("region")  # ignored, like Open editor
     a.capture("editor")
     assert a.selector is None and not a.editor.isVisible() and a.countdown is c
     assert "region ignored: a countdown is running" in caplog.text and "open editor ignored: a countdown" in caplog.text
     c.tick()
-    assert c.text() == "Capture in 1 s" and c.x() == left + 100  # follows the pointer to its screen
+    assert c.text() == "Capture in 1 s" and c.x() == left - 100  # follows the pointer to its screen
+    screens[1].color = QtGui.QColor("red")  # a menu opened meanwhile
     c.tick()
-    assert not c.isVisible() and a.selector is None  # hidden first, so it is not in the image
-    wait_for(lambda: a.selector is not None, 3000)
-    assert a.countdown is None and a.selector.screen_.x == 100
-    select(a.selector, 10, 20, 60, 50)
+    assert not c.isVisible() and not c.frame.isVisible() and a.countdown is c  # hidden first, so not in the image
+    wait_for(lambda: a.countdown is None)
     files = list((tmp_path / "out").iterdir())
-    assert len(files) == 1 and files[0].name.endswith("_region.png") and a.editor.isVisible()
+    assert len(files) == 1 and files[0].name.endswith("_region.png") and a.editor.isVisible() and a.selector is None
+    img = QtGui.QImage(str(files[0]))
+    assert img.size() == QtCore.QSize(50, 30) and img.pixelColor(5, 5) == QtGui.QColor("red")
     assert a.settings["last_region"] == {"screen": "fake100", "rect": [10, 20, 50, 30]}  # F-77
     a.editor.hide()
 
 
-def test_delayed_region_is_cancelled_by_its_own_shortcut(qapp, tmp_path, monkeypatch):
+def test_delayed_region_is_cancelled(qapp, tmp_path, monkeypatch):
+    two_screens(monkeypatch)
+    pointer(monkeypatch, 50, 40)
     a = make_app(tmp_path, monkeypatch)
     a.capture("editor")
     a.capture("delay")
-    c = a.countdown
+    wait_for(lambda: a.selector is not None)
+    QtTest.QTest.keyClick(a.selector, Qt.Key.Key_Escape)  # in the selection: no countdown
+    assert a.countdown is None and a.editor.isVisible()
     a.capture("delay")
-    assert a.countdown is None and not c.isVisible() and not c.timer.isActive() and a.editor.isVisible()
+    wait_for(lambda: a.selector is not None)
+    select(a.selector, 10, 20, 60, 50)
+    c = a.countdown
+    a.capture("delay")  # in the countdown: the same shortcut
+    assert a.countdown is None and not c.isVisible() and not c.frame.isVisible() and not c.timer.isActive()
+    assert a.editor.isVisible() and not (tmp_path / "out").exists()
     a.editor.hide()
 
 
-def test_delayed_region_with_an_open_menu_captures_the_screen(qapp, tmp_path, monkeypatch):
+def test_delayed_region_screen_unplugged_in_the_countdown(qapp, tmp_path, monkeypatch):
+    screens = two_screens(monkeypatch)
+    pointer(monkeypatch, 150, 40)
     a = make_app(tmp_path, monkeypatch)
     messages = tray_messages(a, monkeypatch)
-    monkeypatch.setattr(app_module, "mouse_free", lambda overlay: False)
     a.capture("delay")
+    select(a.selector, 10, 20, 60, 50)
     a.countdown.cancel()  # not 5 seconds
+    del screens[1]
     a.countdown_done()
-    files = list((tmp_path / "out").iterdir())
-    assert len(files) == 1 and files[0].name.endswith("_fullscreen.png")
-    assert QtGui.QImage(str(files[0])).size() == qapp.primaryScreen().size()
-    assert a.selector is None and a.editor.isVisible() and "open menu" in messages[0]
-    assert not any(isinstance(w, app_module.RegionSelector) and w.isVisible() for w in qapp.topLevelWidgets())
-    assert a.settings["last_region"] is None
-    a.editor.hide()
-
-
-def test_an_open_menu_is_detected_by_the_x11_grab(monkeypatch):
-    calls = []
-
-    def overlay(free):
-        handle = types.SimpleNamespace(setMouseGrabEnabled=lambda on: (calls.append(on), free)[1])
-        return types.SimpleNamespace(windowHandle=lambda: handle)
-    monkeypatch.setattr(app_module.QtGui.QGuiApplication, "platformName", staticmethod(lambda: "xcb"))
-    assert app_module.mouse_free(overlay(True)) and calls == [True, False]  # released again
-    assert not app_module.mouse_free(overlay(False))
-    monkeypatch.setattr(app_module.QtGui.QGuiApplication, "platformName", staticmethod(lambda: "windows"))
-    assert app_module.mouse_free(None)
+    assert "no longer fits" in messages[0] and a.countdown is None and not (tmp_path / "out").exists()
 
 
 # --- window mode (F-02) ---------------------------------------------------------------------
