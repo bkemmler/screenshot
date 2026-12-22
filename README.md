@@ -1,18 +1,53 @@
 # screenshot
 
-Snagit-like capture tool for Linux (X11), macOS and Windows.
-**Version 1.8.0:** tray icon, reserved global hotkeys, region (also after a countdown, or the last
-one again), window and fullscreen capture, the text of a region to the clipboard, step recording
-(Steps), scrolling capture, automatic saving, the editor (open it any time, zoom, redact, paste an
-image, resizable strip with pages, keyboard navigation, copy the text of an image with the bundled
-Tesseract, delete captures to the trash from the strip),
-a settings dialog, optional autostart and a log
-file, built for all three platforms by GitHub Actions.
+Snagit-like capture tool for Linux (X11), macOS and Windows: press a hotkey, capture, annotate,
+paste. It runs in the tray and needs no installation. **Version 1.8.0**
 
 ![The editor with a frame, an arrow, a number, a text and a blurred column; the strip of recent captures below](docs/images/editor.png)
 
 The pictures in this README show a made-up application, not real data
 (see [README pictures](#readme-pictures)).
+
+## Features
+
+**Capture:** every mode has a global hotkey and a tray entry ([details](#hotkeys)).
+
+| Feature | Default hotkey | What it does |
+|---|---|---|
+| Region | `Ctrl+Alt+R` | Drag a rectangle on the frozen screen |
+| Delayed region | `Ctrl+Alt+D` | Select an area, open a menu or tooltip during the countdown, and it is captured too |
+| Repeat last region | `Ctrl+Alt+G` | Capture the same area again at once |
+| Region as text | `Ctrl+Alt+O` | Copy the text of an area (German and English) to the clipboard, no image saved |
+| Window | `Ctrl+Alt+W` | Click a window to capture it with its title bar |
+| Fullscreen | `Ctrl+Alt+F` | Capture a whole screen; with several screens, click the one you want |
+| [Steps](#steps) | `Ctrl+Alt+S` | Record a click-by-click guide: one image per click, with the click marked and numbered |
+| [Scrolling](#scrolling) | `Ctrl+Alt+L` | Scroll a long page or document and join it into one tall image |
+
+**Edit:** each capture except Region as text opens in the [editor](#editor); a Steps recording opens
+when it stops. `Ctrl+Alt+E` opens the editor at any time.
+
+| Feature | What it does |
+|---|---|
+| Annotate | Frames, arrows, texts and numbered circles in six colours and three sizes, with undo and redo |
+| Redact | Cover passwords and names with opaque black |
+| Blur | Pixelate an area, for looks only |
+| Crop | Keep only the part you need |
+| Copy text | Copy the text of the image; the recognition is built in and runs on your computer |
+| Paste | Open an image from the clipboard, or an image file copied in the file manager |
+| Zoom | Up to 800 %, with keys or `Ctrl` + wheel |
+| Strip | Browse all earlier captures below the image, open them or move them to the trash |
+
+**Everyday use**
+
+| Feature | What it does |
+|---|---|
+| [Automatic saving](#output) | Every image is saved as PNG with date and time; the editor never changes the original |
+| Clipboard | A new capture can be pasted at once (except Steps images) |
+| Several screens | The selection follows the pointer from screen to screen |
+| Keyboard | The editor's main functions have keys; `F1` shows them all |
+| [Settings](#settings-dialog) | Capture folder, hotkeys, countdown and click mark, applied without a restart |
+| [Autostart](#autostart) | Optional start at login, without admin rights |
+| [Log file](#settings-and-log) | Records captures and errors for troubleshooting |
 
 ## Download and start
 
