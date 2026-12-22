@@ -1,6 +1,6 @@
 # Requirements specification `screenshot`
 
-As of 2026-12-22, document version 10 (F-79 added and implemented; version 9: F-74 to F-78 added, implemented and accepted on Linux; version 8: F-18, F-29, F-45 added to M5 after a third alignment; version 7: M5 implemented; M3 and M4 accepted on Linux; version 4: F-05 refined after a second alignment: F-05, F-06, F-17,
+As of 2026-12-22, document version 11 (F-80 added and implemented, it replaces F-34; version 10: F-79 added and implemented; version 9: F-74 to F-78 added, implemented and accepted on Linux; version 8: F-18, F-29, F-45 added to M5 after a third alignment; version 7: M5 implemented; M3 and M4 accepted on Linux; version 4: F-05 refined after a second alignment: F-05, F-06, F-17,
 F-25, F-27, F-28, F-32, F-36).
 Basis: the alignment of 2026-12-18 (questions Q1 to Q40), the alignment on F-05 of the same
 day (questions Q1 to Q17) and the [feasibility report](Machbarkeit.md) (German).
@@ -84,7 +84,7 @@ step recorder, and none combines scrolling capture, video and an editor on Linux
 | F-31 | The capture folder is configurable. Default: subfolder `screenshot` in the user's pictures folder. | ✅ approved | M1, via `capture_dir` in the settings file; dialog see F-51 |
 | F-32 | "Save" writes the edited version next to the original: `…_edited.png`. The original stays unchanged. There is one edited version per capture: editing the same capture again overwrites it; "Save as" keeps variants. | ✅ approved | M4 |
 | F-33 | "Save as" asks for location and format (PNG or JPG). | ✅ approved | M4 |
-| F-34 | There is no project format. Annotations cannot be changed individually after closing. | ✅ approved | M4 |
+| F-34 | There is no project format. Annotations cannot be changed individually after closing. | replaced by F-80 (was ✅ approved) | M4 |
 | F-35 | Nothing is deleted automatically. Exceptions, both triggered by the user: "Cancel" in the Steps control window (F-18), and moving a capture to the system trash from the strip (F-72, version 1.6). | ✅ approved | M1 |
 | F-36 | Unsaved annotations are saved silently as `…_edited.png` (F-32) on every change of image (a new capture, a click in the strip F-26) and when the editor window is closed; no question is asked. An image without annotations produces no `…_edited.png`. | ✅ approved | M4 |
 
@@ -140,7 +140,7 @@ Agreed with the client on 2026-12-20.
 
 | No. | Requirement | Status | Note |
 |---|---|---|---|
-| F-72 | **Move a capture to the trash with `Delete`:** only while the strip of the editor has the focus, `Delete` and `Backspace` move the entry marked in the strip to the system trash (Linux, macOS, Windows; Qt's own trash function, no new dependency). With a capture its edited version (`…_edited.png`) goes too; a Steps recording goes as its whole folder. In the image both keys keep deleting only the selected annotations. No confirmation: the status bar says "Moved to the trash: <name>", the log records it. Where there is no trash (network drive, USB stick, …) nothing is deleted, a message says so and the log has the details. Afterwards the mark is on the next older entry (at the end of the list: the newer one) and the focus stays in the strip. If the editor showed the deleted entry, it opens the newly marked one; unsaved annotations of the deleted one are discarded without asking. If it was the last capture, the editor shows no image. One line in the key help. Not included: several entries at once, undo with `Ctrl+Z` (restore from the trash), a toolbar button. Changes F-35. | ✅ approved for Linux on 2026-12-20 | added 2026-12-20 (1.6.0, Claude Opus 5.5) |
+| F-72 | **Move a capture to the trash with `Delete`:** only while the strip of the editor has the focus, `Delete` and `Backspace` move the entry marked in the strip to the system trash (Linux, macOS, Windows; Qt's own trash function, no new dependency). With a capture its edited version (`…_edited.png`) goes too; a Steps recording goes as its whole folder. In the image both keys keep deleting only the selected annotations. No confirmation: the status bar says "Moved to the trash: <name>", the log records it. Where there is no trash (network drive, USB stick, …) nothing is deleted, a message says so and the log has the details. Afterwards the mark is on the next older entry (at the end of the list: the newer one) and the focus stays in the strip. If the editor showed the deleted entry, it opens the newly marked one; unsaved annotations of the deleted one are discarded without asking. If it was the last capture, the editor shows no image. One line in the key help. Not included: several entries at once, undo with `Ctrl+Z` (restore from the trash), a toolbar button. Changes F-35. Since F-80 the `…_edited.json` goes too. | ✅ approved for Linux on 2026-12-20 | added 2026-12-20 (1.6.0, Claude Opus 5.5) |
 
 ### 3.10 Scrolling capture (version 1.7)
 
@@ -172,6 +172,12 @@ Agreed with the client on 2026-12-22 for version 1.9 (macOS only):
 | No. | Requirement | Status | Note |
 |---|---|---|---|
 | F-79 | **All macOS permissions at the start:** if Screen Recording, Accessibility or Input Monitoring is missing, one window at the start lists all three with their purpose and state. "Allow..." next to a missing one shows the system prompt and opens its page in System Settings; one restart at the end, with a "Quit screenshot" button. Nothing appears if all are allowed. Without Screen Recording the window comes at every start; if only the others are missing, until "Later" is clicked, then again with the next version. The messages of Steps and Scrolling stay. | 🔧 implemented (1.9.0) | added 2026-12-22 (Claude Opus 5.6); decisions under "M6: state and deviations" |
+
+Agreed with the client on 2026-12-22 for version 1.10:
+
+| No. | Requirement | Status | Note |
+|---|---|---|---|
+| F-80 | **Annotations stay editable:** saving (`Ctrl+S` and the silent save, F-36) also writes `…_edited.json` next to `…_edited.png`: all annotations, the crop and a checksum of the PNG; for Steps one per image. Opening the capture again shows the original with the annotations as movable, changeable, deletable objects, redacted areas included; the undo history starts empty. If the JSON is missing, damaged or does not match the PNG, the PNG opens with the annotations merged in, as before; damaged or not matching: also a status bar message and a log entry. A button "Reset crop" shows the whole image again and can be undone. If all annotations are deleted, both files are overwritten, not removed. `Delete` in the strip takes the JSON along (F-72). If only the JSON cannot be written: message and log, the image counts as saved. "Save as" and Copy write no JSON. Always on, no setting. | 🔧 implemented (1.10.0) | added 2026-12-22 (Claude Opus 5.6); replaces F-34; decisions under "M6: state and deviations" |
 
 ### 3.12 README pictures
 
@@ -230,7 +236,7 @@ All milestones are implemented with the model **Claude Opus 5.5** (the client's 
 of 2026-12-18). The session that produced the alignment, the prototype and this specification
 (Claude Fable 5.2) commissions Opus 5.5 per milestone, checks the result against this
 document and hands over the acceptance test. Implementation commits carry
-`Co-Authored-By: Claude Opus 5.5`. Versions 1.8 and 1.9 (F-74 to F-79) are implemented by
+`Co-Authored-By: Claude Opus 5.5`. Versions 1.8 to 1.10 (F-74 to F-80) are implemented by
 **Claude Opus 5.6**, after the client switched the model on 2026-12-22.
 
 | No. | Implemented by | Status | Version | Commit | Client acceptance |
@@ -329,7 +335,7 @@ to the deviations below; they stay as described. Still open: the tests on Window
 | F-22 | Frame, arrow and blur have handles at two opposite corners only. Caption and number change size through the size list, not by dragging. | stays, unless it bothers |
 | F-24 | Six fixed colours and three sizes per tool. Sizes are in image pixels and look thinner on scaled screens. | stays, unless it bothers |
 | F-21 | Blocks are fixed at 16 px; very large text (above about 40 px) could stay guessable. Blur pixelates the capture only; an annotation below it is covered, not pixelated. | open, if needed |
-| F-34, F-26 | A capture that is opened again shows its `…_edited.png`; the annotations are then part of the image, and the editor does not offer the unedited original any more (it stays in the folder). | stays (accepted 2026-12-18) |
+| F-34, F-26 | A capture that is opened again shows its `…_edited.png`; the annotations are then part of the image, and the editor does not offer the unedited original any more (it stays in the folder). | changed by F-80 (accepted 2026-12-18; still so without a usable `…_edited.json`) |
 | F-36 | If the silent save fails, the editor stays on the image and reports the error; a second attempt to leave discards the annotations. Undoing everything back to the start writes no file. "Save as" does not count as saved: `…_edited.png` is still written on leaving. | stays |
 | F-06 | The capture starts 200 ms after hiding the editor; after a cancelled capture the editor comes back. On macOS the window animation may need longer. | test on macOS |
 | F-17 | The editor opens on the first image of the recording, not on the final one. Paging with `< Prev` / `Next >` or PageUp / PageDown. | stays, unless it bothers |
@@ -418,6 +424,7 @@ after a restart; zoom and keyboard are not logged.
 | F-78 | Version 1.8.0, `37c1b34` (Claude Opus 5.6). Of several copied files the first one is opened; transparent areas turn white. Not checked: pasting from real programs and file managers, Windows, macOS. | client's test |
 | F-74 to F-78 | 264 automatic tests green on Linux with all five; README pictures rendered again (new toolbar icons, new fields of the settings dialog). No CI run yet. Accepted by the client on Linux on 2026-12-22 ("passt", without a report on single points). | Windows and macOS |
 | F-79 | Version 1.9.0 (Claude Opus 5.6). Only the "Later" button counts as an answer (stored as `permissions_asked`), not closing the window: macOS offers to restart the program after Screen Recording was allowed, and the window must then come back for the other two. The window stays on top, because a tray program has no Dock icon to find it again. It replaces the former warning about Screen Recording. Not checked: the real prompts and pages of System Settings on macOS. | client's test on macOS |
+| F-80 | Version 1.10.0 (Claude Opus 5.6). A file of its own instead of data inside the PNG: a PNG passed on carries nothing hidden. The JSON holds coordinates, styles and the typed texts, no image content. The checksum also covers a PNG edited with an older version. An image opened with merged annotations gets no JSON on saving, because the new annotations alone would be drawn on the original without the older ones. No own release 1.9.0: F-79 and F-80 are tested together on macOS with 1.10.0. Not checked: real screen, macOS, Windows. | client's test on Linux, macOS and Windows |
 
 ## 8. Open points and risks
 

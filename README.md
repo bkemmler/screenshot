@@ -1,7 +1,7 @@
 # screenshot
 
 Snagit-like capture tool for Linux (X11), macOS and Windows: press a hotkey, capture, annotate,
-paste. It runs in the tray and needs no installation. **Version 1.9.0**
+paste. It runs in the tray and needs no installation. **Version 1.10.0**
 
 ![The editor with a frame, an arrow, a number, a text and a blurred column; the strip of recent captures below](docs/images/editor.png)
 
@@ -31,6 +31,7 @@ when it stops. `Ctrl+Alt+E` opens the editor at any time.
 | Annotate | Frames, arrows, texts and numbered circles in six colours and three sizes, with undo and redo |
 | Redact | Cover passwords and names with opaque black |
 | Blur | Pixelate an area, for looks only |
+| Edit again later | Open an edited capture again and move, change or delete each annotation, or undo the crop |
 | Crop | Keep only the part you need |
 | Copy text | Copy the text of the image; the recognition is built in and runs on your computer |
 | Paste | Open an image from the clipboard, or an image file copied in the file manager |
@@ -189,7 +190,7 @@ YYYY-MM-DD_HH-MM-SS_steps/001.png, 002.png, ...
 ```
 
 A second capture within the same second gets `_2`, `_3`, ...; no file is ever overwritten
-or deleted. Exceptions: the editor's own `_edited.png` (see [Editor](#editor)), and
+or deleted. Exceptions: the editor's own `_edited.png` and `_edited.json` (see [Editor](#editor)), and
 **Cancel** in the Steps control window, which deletes that recording's own folder (see
 [Steps](#steps)), and `Delete` in the editor's strip, which moves a capture to the trash
 (see [Editor](#editor)).
@@ -293,7 +294,7 @@ image; Copy, Copy text, Save and Save as then only say "No image is open" in the
 
 **Toolbar:** every button shows an icon only (drawn by the program in the theme's text
 colour, the same on all platforms); its tooltip gives the name and the key, e.g. "Frame (R)".
-From left to right: the eight tools, colour and size, Undo, Redo, Delete, Copy, Paste, Copy text, Save, Save as,
+From left to right: the eight tools, Reset crop, colour and size, Undo, Redo, Delete, Copy, Paste, Copy text, Save, Save as,
 Previous image, the page (e.g. `3 / 6`) and Next image (these three only for a Steps
 recording), Always on top and the key help (`?`).
 
@@ -308,16 +309,17 @@ recording), Always on top and the key help (`?`).
 | Number (`N`) | Click to place a numbered circle; the number is one higher than the highest present. |
 | Blur (`B`) | Drag over an area to pixelate it in 16 px blocks. For looks only: text can sometimes be reconstructed from such blocks. Use Redact for anything confidential. |
 | Redact (`X`) | Drag over an area to cover it with opaque black, for passwords, names and other confidential content. See **Redacting** below. |
-| Crop (`C`) | Drag the part to keep; the rest is greyed out on screen and left out when saving. |
+| Crop (`C`) | Drag the part to keep; the rest is greyed out on screen and left out when saving. The button **Reset crop** next to it shows the whole image again, also after reopening. |
 
 Colour (six fixed colours) and size (three line widths for Frame and Arrow, three font sizes
 for Text and Number) are chosen in the toolbar per tool and remembered. With annotations
 selected, the choice changes them instead. Blur, Redact and Crop have no style.
 
-**Redacting:** a black area can be moved, resized and deleted until another image is shown; in
-the saved and the copied image it is plain black, nothing below it is left. The **original
+**Redacting:** a black area can be moved, resized and deleted in the editor, also after opening
+the capture again; in the saved and the copied image it is plain black, nothing below it is left. The **original
 capture stays unredacted**: the file without `_edited` in the capture folder, and the clipboard
-right after the capture. So pass on only the `…_edited.png`, or press Copy first. Frames,
+right after the capture. So pass on only the `…_edited.png`, or press Copy first. The
+`…_edited.json` next to it holds no image content, but the texts you typed. Frames,
 arrows, texts and numbers are drawn above a redacted area; delete them if they are confidential.
 
 **Keys:** `F1` or the `?` button at the end of the toolbar shows all keys in a small window,
@@ -374,12 +376,24 @@ button always works with the tools, at any zoom. There are no zoom buttons.
 **Saving:** the capture file itself is never changed. As soon as an image has annotations,
 the editor writes `<capture>_edited.png` next to it (for Steps `001_edited.png` in the steps
 folder): when you click Save, and silently when you switch to another image (new capture,
-strip, paging) or close the editor or quit. Opening a capture again shows its `_edited.png`
-with the annotations merged into the image (they can no longer be moved); further changes
-overwrite the same `_edited.png`. An image without annotations gets no `_edited.png`. The
+strip, paging) or close the editor or quit. An image without annotations gets no `_edited.png`. The
 file is written via a temporary file, so a failed save leaves the previous file intact. If a
 silent save fails, the editor stays on the image and shows the error; trying again leaves
-the image without saving. There is no project format.
+the image without saving.
+
+**Editing again:** with the image the editor saves `<capture>_edited.json`: the annotations
+(position, colour, size, text), the crop and a checksum of the `_edited.png`. Opening the
+capture again shows the original with these annotations on top; each can be moved, changed and
+deleted, and saving overwrites both files. The undo history starts empty. "Save as" and Copy
+write no `.json`. The `_edited.png` opens as before, with the annotations merged into the image, if
+
+- there is no `.json` (edited with a version before 1.10.0, or not moved along with the capture),
+- the `.json` is damaged or from a newer format, or another program changed the `_edited.png`.
+  The status bar then says "The earlier annotations are part of the image now" and the log has
+  the reason.
+
+Further changes to such a merged image are merged too; the original stays in the folder. If
+only the `.json` cannot be written, a message says so and the image counts as saved.
 
 **Clipboard:** after a capture the clipboard holds the unchanged image until you press Copy.
 Steps images are never put on the clipboard.
@@ -421,7 +435,7 @@ With the strip focused (click it, `Down`, `Tab` or `F6` to it), the arrow keys, 
 first image); the focus stays in the strip. `Up` or `F6` returns to the image.
 
 **Deleting:** with the strip focused, `Delete` or `Backspace` moves the marked capture to the
-system trash at once, without asking; its `_edited.png` goes with it, a Steps recording goes
+system trash at once, without asking; its `_edited.png` and `_edited.json` go with it, a Steps recording goes
 as its whole folder. Restore it from the trash if that was a mistake. The status bar says
 "Moved to the trash: <name>". The mark moves to the next older capture (at the end of the
 list to the newer one) and the focus stays in the strip. If the deleted capture was the one
@@ -710,7 +724,7 @@ back, the refused low rectangle), Region as text (only the text of the selection
 editor, the clipboard kept without a result), Repeat last region (after a restart, and when the
 area no longer fits), Delayed region (selection, countdown, cancel, ignored shortcuts, a screen
 unplugged meanwhile), the macOS permissions window, the tray icon click, and the editor (all tools driven with
-simulated mouse and keys, undo/redo, blur, redact, crop, saving rules, Steps paging, strip with
+simulated mouse and keys, undo/redo, blur, redact, crop, saving rules, editing saved annotations again and damaged annotation files, Steps paging, strip with
 click, `Enter` and `Space`, strip pages with their triangles and arrow keys, settings memory, Open editor with and without captures and while
 capturing, zoom keys and wheel, middle-button panning, drawing while zoomed, strip sizes
 and their fallback, `F6` / `Esc` / `Home` / `End`, the focus frame colour as actually

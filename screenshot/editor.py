@@ -1,9 +1,11 @@
-"""Editor window (F-05, F-17, F-20 to F-28, F-32 to F-36, F-60 to F-72).
+"""Editor window (F-05, F-17, F-20 to F-28, F-32 to F-36, F-60 to F-72, F-80).
 
 Scene coordinates are image pixels. The background is the capture; annotations are items on
-top of it. Nothing but the rendered image is ever written (no project format, F-34).
+top of it. Saving writes the rendered image and, next to it, the annotations (F-80).
 """
+import hashlib
 import html
+import json
 import math
 import os
 import re
@@ -77,6 +79,8 @@ ICONS = {
     "Blur": [("rect", 4, 4, 16, 16), *(("box", 4 + 4 * c, 4 + 4 * r, 4, 4) for r in range(4) for c in range(4) if (r + c) % 2)],
     "Redact": [("rect", 4, 4, 16, 16), ("box", 4, 9, 16, 6)],
     "Crop": [("line", 7, 2, 7, 17, 22, 17), ("line", 2, 7, 17, 7, 17, 22)],
+    "Reset crop": [("line", 3, 9, 3, 3, 9, 3), ("line", 15, 3, 21, 3, 21, 9), ("line", 21, 15, 21, 21, 15, 21),
+                   ("line", 9, 21, 3, 21, 3, 15), ("rect", 8, 8, 8, 8)],
     "Undo": [("line", 8, 9, 13, 9), ("arc", 8, 9, 10, 10, 90, -180), ("line", 13, 19, 8, 19), ("fill", 3, 9, 9, 4, 9, 14)],
     "Redo": "Undo",
     "Delete": [("line", 4, 6, 20, 6), ("line", 9, 6, 9, 3, 15, 3, 15, 6), ("line", 6, 6, 7, 21, 17, 21, 18, 6),
@@ -144,10 +148,18 @@ def edited_path(path):
 
 
 def source_path(path):
-    """What the editor opens for a capture: its edited version if there is one (annotations
-    are then part of the image, F-34), otherwise the original."""
+    """How a capture looks now: its edited version if there is one, otherwise the original."""
     edited = edited_path(path)
     return edited if edited.exists() else path
+
+
+def annotations_path(path):
+    """F-80: the annotations of the edited version: ..._region.png -> ..._region_edited.json."""
+    return edited_path(path).with_suffix(".json")
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def step_images(folder):
@@ -650,6 +662,7 @@ class Editor(QtWidgets.QMainWindow):
         self.page = 0
         self.fallback = None  # pixmap of a capture that could not be saved
         self.path = None      # original of the image shown
+        self.flat = False     # F-80: the image shown is an edited version, older annotations are part of it
         self.warned = False   # a failed silent save was reported for this image
         self.thumbs = {}
         self.captures = []    # all captures of the folder as listed for the strip, newest first
@@ -673,6 +686,8 @@ class Editor(QtWidgets.QMainWindow):
             act.triggered.connect(lambda _=False, n=name: self.set_tool(n))
             bar.addAction(act)
             self.tool_actions[name] = act
+        self.reset_crop_action = self.add_action(bar, "Reset crop", self.reset_crop)
+        self.reset_crop_action.setEnabled(False)
         self.colour_box = QtWidgets.QComboBox()
         self.colour_box.setToolTip("Colour")
         for colour in PALETTE:
@@ -833,6 +848,7 @@ class Editor(QtWidgets.QMainWindow):
         self.scene.clear()
         self.entry, self.pages, self.page, self.fallback, self.path = None, [], 0, None, None
         self.image, self.background, self.crop, self.zoom = QtGui.QImage(), None, QtCore.QRectF(), None
+        self.reset_crop_action.setEnabled(False)
         self.view.resetTransform()
         self.update_title()
         self.show_paging()
@@ -919,12 +935,24 @@ class Editor(QtWidgets.QMainWindow):
         self.view.update()
 
     def load(self, path, pixmap=None):
-        """Show the capture `path` (its edited version if there is one) or `pixmap`."""
+        """Show the capture `path` or `pixmap`. A capture with an edited version opens as the original
+        with its annotations on top, still editable (F-80); without usable annotations it opens as
+        the edited version, with them as part of the image."""
+        items, crop, flat, hint = [], None, False, None
         if path is None:
             image = pixmap.toImage()
             source = "unsaved capture"
         else:
             source = source_path(path)
+            if source != path:
+                try:
+                    items, crop = self.read_annotations(path)
+                    source = path
+                except FileNotFoundError:  # edited before 1.10.0
+                    flat = True
+                except (OSError, ValueError, KeyError, TypeError, OverflowError) as err:
+                    log.warning("editor: annotations in %s not usable: %r", annotations_path(path), err)
+                    flat, hint = True, "The earlier annotations are part of the image now, details in the log"
             image = QtGui.QImage(str(source))
             if image.isNull():
                 log.error("editor: could not read %s", source)
@@ -933,15 +961,76 @@ class Editor(QtWidgets.QMainWindow):
         image.setDevicePixelRatio(1)  # scene units are image pixels
         self.stack.clear()
         self.scene.clear()
-        self.path, self.image, self.warned = path, image, False
+        self.path, self.image, self.flat, self.warned = path, image, flat, False
         self.handle_r = max(5.0, max(image.width(), image.height()) / 200)  # about 6 to 8 screen pixels when fitted
         self.background = self.scene.addPixmap(QtGui.QPixmap.fromImage(image))
         self.background.setZValue(-1)
-        self.crop = QtCore.QRectF(image.rect())
-        self.scene.setSceneRect(self.crop)
-        self.fit()
-        log.info("editor: opened %s (%dx%d)", source, image.width(), image.height())
+        self.put(items, True)  # not an undo step: undoing everything leads back to the saved state
+        self.set_crop(QtCore.QRectF(crop or image.rect()))
+        log.info("editor: opened %s (%dx%d), %d annotations", source, image.width(), image.height(), len(items))
+        if hint:
+            self.statusBar().showMessage(hint, 5000)
         return True
+
+    def read_annotations(self, path):
+        """F-80: the items and the crop saved for the capture `path`. Raises OSError, ValueError, KeyError, TypeError or OverflowError if they are missing,
+        broken or belong to another version of the edited image."""
+        data = json.loads(annotations_path(path).read_text(encoding="utf-8"))
+        if data["version"] != 1:
+            raise ValueError(f"unknown version {data['version']!r}")
+        if data["image_sha256"] != digest(edited_path(path)):
+            raise ValueError("the edited image was changed afterwards")
+        crop = QtCore.QRect(*data["crop"])
+        # an unreadable original has no size, so it is refused here too
+        if crop.isEmpty() or not QtCore.QRect(QtCore.QPoint(), QtGui.QImageReader(str(path)).size()).contains(crop):
+            raise ValueError(f"crop {data['crop']} is outside the capture")
+
+        def point(value):
+            x, y = value
+            if not (math.isfinite(x) and math.isfinite(y)):
+                raise ValueError(f"bad position {value}")
+            return QtCore.QPointF(x, y)
+
+        items = []
+        for d in data["items"]:
+            kind = d["kind"]
+            if kind in AREAS:
+                items.append(Shape(self, kind, point(d["from"]), point(d["to"])))
+                continue
+            colour, size = d["colour"], d["size"]
+            if kind not in SIZES or not QtGui.QColor.isValidColorName(colour) or type(size) is not int or not 0 < size < 1000:
+                raise ValueError(f"bad annotation {d}")
+            if kind == "text":
+                item = Text(self, point(d["at"]), colour, size, d["text"])
+                item.new = False
+            elif kind == "number":
+                item = Number(int(d["number"]), point(d["at"]), colour, size)
+            else:
+                item = Shape(self, kind, point(d["from"]), point(d["to"]), colour, size)
+            items.append(item)
+        return items, crop
+
+    def write_annotations(self):
+        """F-80: store the items and the crop next to the edited image just written. Raises OSError.
+        An interrupted write leaves a file that read_annotations refuses."""
+        def xy(p):
+            return [p.x(), p.y()]
+
+        items = []
+        for i in self.scene.items(Qt.SortOrder.AscendingOrder):  # the lowest first, so that the order stays
+            if i is self.background or i.kind not in (*SIZES, *AREAS):
+                continue
+            d = {"kind": i.kind}
+            if isinstance(i, Shape):
+                d |= {"from": xy(i.mapToScene(i.p1)), "to": xy(i.mapToScene(i.p2))}
+            else:
+                d |= {"at": xy(i.pos())} | ({"number": i.n} if isinstance(i, Number) else {"text": i.toPlainText()})
+            if i.kind in SIZES:
+                d |= {"colour": i.colour, "size": i.size}
+            items.append(d)
+        data = {"version": 1, "image_sha256": digest(edited_path(self.path)),
+                "crop": list(self.crop.toAlignedRect().getRect()), "items": items}
+        annotations_path(self.path).write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
 
     def present(self):
         """Show the window in front with the focus in the image (F-66); size and position stay as
@@ -1102,7 +1191,7 @@ class Editor(QtWidgets.QMainWindow):
 
     def trash(self):
         """F-72: move the capture marked in the strip to the system trash, a capture with its
-        edited version, a Steps recording as its folder. Then the mark is on the next older entry
+        edited version and annotations, a Steps recording as its folder. Then the mark is on the next older entry
         (the newer one at the end); if the deleted entry was shown, that one opens instead,
         without saving its annotations."""
         item = self.strip.currentItem()
@@ -1110,8 +1199,8 @@ class Editor(QtWidgets.QMainWindow):
         if not isinstance(data, str):
             return  # no mark, or a triangle (F-69)
         path = Path(data)
-        edited = edited_path(path)
-        for p in [path, *([edited] if path.is_file() and edited.exists() else [])]:
+        extra = [p for p in (edited_path(path), annotations_path(path)) if path.is_file() and p.exists()]
+        for p in [path, *extra]:
             err = move_to_trash(p)
             if err is not None:
                 log.error("editor: could not move %s to the trash: %s", p, err)
@@ -1319,8 +1408,14 @@ class Editor(QtWidgets.QMainWindow):
         self.stack.push(Command("Crop", lambda: self.set_crop(new), lambda: self.set_crop(old)))
         self.set_tool("select")
 
+    def reset_crop(self):
+        """F-80: show the whole image again, also after a crop that was saved earlier."""
+        old, new = QtCore.QRectF(self.crop), QtCore.QRectF(self.image.rect())
+        self.stack.push(Command("Reset crop", lambda: self.set_crop(new), lambda: self.set_crop(old)))
+
     def set_crop(self, rect):
         self.crop = QtCore.QRectF(rect)
+        self.reset_crop_action.setEnabled(self.crop != QtCore.QRectF(self.image.rect()))
         self.scene.setSceneRect(self.crop)
         self.fit()
         self.update_title()
@@ -1346,11 +1441,19 @@ class Editor(QtWidgets.QMainWindow):
 
     def save(self):
         """Write the edited image next to the original as ..._edited.png, replacing an older
-        one (F-32). Raises OSError."""
+        one (F-32), and its annotations (F-80). Raises OSError if the image could not be written;
+        without the annotations it still counts as saved."""
         if self.path is None:
             raise OSError("the capture itself could not be saved, so there is no file to save it next to")
         target = edited_path(self.path)
         write_image(self.render(), target)
+        if not self.flat:  # they would be drawn on the original, without the older ones
+            try:
+                self.write_annotations()
+            except OSError as err:
+                log.exception("editor: could not save the annotations of %s", self.path)
+                self.problem.emit(f"{target.name} is saved, but its annotations can not be edited after it is"
+                                  f" opened again: {err}\n\nDetails in the log.")
         self.stack.setClean()
         log.info("editor: saved %s", target)
         self.statusBar().showMessage(f"Saved {target.name}", 5000)

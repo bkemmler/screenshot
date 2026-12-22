@@ -1,4 +1,5 @@
-"""Editor on the offscreen platform (F-17, F-20 to F-28, F-32 to F-36, F-60 to F-72)."""
+"""Editor on the offscreen platform (F-17, F-20 to F-28, F-32 to F-36, F-60 to F-72, F-80)."""
+import gc
 import html
 import json
 import math
@@ -12,8 +13,8 @@ from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 from screenshot import editor as editor_module
 from screenshot import ocr
 from screenshot.core import PALETTE, SIZES, default_settings
-from screenshot.editor import (Editor, Number, Shape, Text, edited_path, latest_captures, pixelate, source_path,
-                               step_images, write_image)
+from screenshot.editor import (Editor, Number, Shape, Text, annotations_path, edited_path, latest_captures, pixelate,
+                               source_path, step_images, write_image)
 
 Qt = QtCore.Qt
 P = QtCore.QPointF
@@ -166,6 +167,7 @@ def trash(monkeypatch, tmp_path):
 def test_delete_in_the_strip_moves_the_marked_capture_to_the_trash(ed, tmp_path, monkeypatch, trash):
     older, folder, newest, opened = strip_with_three(ed, tmp_path, monkeypatch)
     make_image(edited_path(older))
+    annotations_path(older).write_text("{}")  # F-80
     ed.strip.setFocus()
     QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Right)
     QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Delete)  # the Steps recording, not shown: as its folder
@@ -174,7 +176,8 @@ def test_delete_in_the_strip_moves_the_marked_capture_to_the_trash(ed, tmp_path,
     assert ed.strip.count() == 2 and ed.strip.currentItem().toolTip() == older.name  # the next older one
     assert ed.statusBar().currentMessage() == f"Moved to the trash: {folder.name}"
     QtTest.QTest.keyClick(ed.strip, Qt.Key.Key_Backspace)  # the oldest, with its edited version
-    assert sorted(p.name for p in trash.path.iterdir()) == sorted([folder.name, older.name, edited_path(older).name])
+    assert sorted(p.name for p in trash.path.iterdir()) == sorted(
+        [folder.name, older.name, edited_path(older).name, annotations_path(older).name])
     assert ed.strip.count() == 1 and ed.strip.currentItem().toolTip() == newest.name  # at the end: the newer one
     assert ed.problems == []
 
@@ -469,8 +472,8 @@ def test_changing_image_and_closing_save_silently_and_re_editing_overwrites(ed, 
     ed.open_capture(second, None)  # new image: the first one's annotations are saved
     edited = QtGui.QImage(str(edited_path(first)))
     assert edited.pixelColor(20, 40) == QtGui.QColor(PALETTE[0]) and first.read_bytes() == original
-    ed.open_entry(first)  # opens the edited version, flat (F-34)
-    assert ed.image.pixelColor(20, 40) == QtGui.QColor(PALETTE[0]) and not annotations(ed)
+    ed.open_entry(first)  # the original with the frame on top, still an item (F-80)
+    assert ed.image.pixelColor(20, 40) == QtGui.QColor("white") and [i.kind for i in annotations(ed)] == ["frame"]
     add_shape(ed, "frame", 100, 70, 150, 100, PALETTE[3])
     ed.show()
     ed.close()
@@ -479,7 +482,119 @@ def test_changing_image_and_closing_save_silently_and_re_editing_overwrites(ed, 
     assert edited.pixelColor(20, 40) == QtGui.QColor(PALETTE[0])  # still there
     assert edited.pixelColor(100, 85) == QtGui.QColor(PALETTE[3])  # overwritten with the new one
     assert first.read_bytes() == original and sorted(p.name for p in first.parent.iterdir()) == [
-        first.name, edited_path(first).name, second.name]
+        first.name, annotations_path(first).name, edited_path(first).name, second.name]
+
+
+def saved_capture(ed, tmp_path):
+    """F-80: a capture with every kind of annotation and a crop, saved; the window shows no image."""
+    path = tmp_path / "out" / "2026-12-18_10-00-00_region.png"
+    path.parent.mkdir()
+    assert stripes(200, 120).save(str(path))
+    ed.open_capture(path, None)
+    moved = add_shape(ed, "frame", 20, 20, 80, 60, PALETTE[3], 8)
+    moved.setPos(P(5, 7))
+    add_shape(ed, "arrow", 90, 20, 150, 90)
+    add_shape(ed, "blur", 30, 60, 70, 100, None, None)
+    add_shape(ed, "redact", 100, 60, 140, 100, None, None)
+    ed.add_items("Number", [Number(3, P(60, 40), PALETTE[1], 24)])
+    text = Text(ed, P(40, 70), PALETTE[2], 16, "Grüße\n<b>2</b>")
+    text.new = False
+    ed.add_items("Text", [text])
+    ed.crop_to(QtCore.QRectF(10, 10, 150, 100))
+    ed.save_action.trigger()
+    ed.show_empty()
+    return path
+
+
+def test_saved_annotations_stay_editable(ed, tmp_path):
+    path = saved_capture(ed, tmp_path)
+    saved = edited_path(path).read_bytes()
+    ed.open_capture(path, None)
+    gc.collect()  # the items must not depend on Python references
+    kinds = [i.kind for i in reversed(annotations(ed))]
+    assert kinds == ["blur", "redact", "frame", "arrow", "number", "text"]  # lowest first
+    assert ed.stack.isClean() and not ed.save_action.isEnabled() and ed.next_number() == 4
+    assert ed.crop == QtCore.QRectF(10, 10, 150, 100) and ed.image.width() == 200
+    assert ed.render() == QtGui.QImage(str(edited_path(path))).convertToFormat(QtGui.QImage.Format.Format_RGB32)
+    ed.close()
+    assert edited_path(path).read_bytes() == saved  # only looked at: nothing written
+    ed.open_capture(path, None)
+    ed.remove_items(annotations(ed))
+    ed.reset_crop_action.trigger()
+    ed.close()
+    assert QtGui.QImage(str(edited_path(path))).convertToFormat(QtGui.QImage.Format.Format_RGB32) == stripes(200, 120)
+    ed.open_capture(path, None)
+    assert annotations(ed) == [] and not ed.flat and ed.problems == []
+
+
+def test_reset_crop(ed, tmp_path):
+    assert not ed.reset_crop_action.isEnabled()
+    path = saved_capture(ed, tmp_path)
+    assert not ed.reset_crop_action.isEnabled()  # no image
+    ed.open_capture(path, None)
+    ed.reset_crop_action.trigger()
+    assert ed.crop == QtCore.QRectF(0, 0, 200, 120) and not ed.reset_crop_action.isEnabled()
+    ed.stack.undo()
+    assert ed.crop == QtCore.QRectF(10, 10, 150, 100) and ed.reset_crop_action.isEnabled()
+
+
+def change(**changes):
+    def apply(path):
+        file = annotations_path(path)
+        file.write_text(json.dumps(json.loads(file.read_text("utf-8")) | changes), "utf-8")
+    return apply
+
+
+@pytest.mark.parametrize("damage", [
+    lambda path: annotations_path(path).write_text('{"version": 1, "ima', "utf-8"),
+    lambda path: annotations_path(path).write_text("[]", "utf-8"),
+    lambda path: annotations_path(path).write_bytes(b"\xff\xfe\x00"),
+    lambda path: make_image(edited_path(path), "red", (150, 100)),  # changed by another program
+    lambda path: path.write_bytes(b"no image"),
+    change(version=2),
+    change(crop=[0, 0, 201, 120]),
+    change(crop=[0, 0, 0, 0]),
+    change(crop=[1, 2]),
+    change(items=[{"kind": "star"}]),
+    change(items=[{"kind": "star", "colour": "#e61e1e", "size": 4}]),
+    change(items=[{"kind": "redact", "from": [1, math.nan], "to": [5, 5]}]),
+    change(items=[{"kind": "redact", "from": [1, 10 ** 400], "to": [5, 5]}]),
+    change(items=[{"kind": "frame", "from": [1, 1], "to": [5, 5], "colour": "nope", "size": 4}]),
+    change(items=[{"kind": "frame", "from": [1, 1], "to": [5, 5], "colour": "#e61e1e", "size": -4}]),
+    change(items=[{"kind": "text", "at": [1, 1], "text": 5, "colour": "#e61e1e", "size": 16}]),
+])
+def test_unusable_annotations_open_the_edited_image(ed, tmp_path, caplog, damage):
+    path = saved_capture(ed, tmp_path)
+    damage(path)
+    edited = QtGui.QImage(str(edited_path(path)))
+    ed.open_capture(path, None)
+    assert ed.image.size() == edited.size() and ed.image.pixelColor(5, 5) == edited.pixelColor(5, 5)
+    assert annotations(ed) == [] and "not usable" in caplog.text and ed.problems == []
+    assert "part of the image" in ed.statusBar().currentMessage()
+
+
+def test_capture_edited_by_an_older_version_stays_flat(ed, tmp_path, caplog):
+    path = saved_capture(ed, tmp_path)
+    annotations_path(path).unlink()
+    for _ in range(2):
+        ed.open_capture(path, None)
+        assert ed.image.size() == QtCore.QSize(150, 100) and annotations(ed) == []
+        add_shape(ed, "frame", 20, 20, 80, 60)
+        ed.close()
+        # the new frame alone would be drawn on the original, without the older annotations
+        assert not annotations_path(path).exists()
+    assert "not usable" not in caplog.text and ed.problems == []
+
+
+def test_annotations_that_can_not_be_written_do_not_block(ed, tmp_path, caplog):
+    path = make_image(tmp_path / "out" / "2026-12-18_10-00-00_region.png")
+    annotations_path(path).mkdir()  # writing the file fails
+    ed.open_capture(path, None)
+    add_shape(ed, "frame", 20, 20, 80, 60)
+    ed.show()
+    ed.close()
+    assert not ed.isVisible() and edited_path(path).exists() and ed.stack.isClean()
+    assert len(ed.problems) == 1 and "is saved, but" in ed.problems[0] and "could not save the annotations" in caplog.text
 
 
 def test_save_button_writes_and_disables_itself(ed, tmp_path, caplog):
@@ -639,8 +754,11 @@ def test_steps_entry_pages_and_saves_each_image(ed, tmp_path):
     ed.go(1)  # beyond the last: stays
     assert ed.page == 2
     ed.go(-2)
-    assert ed.image.pixelColor(20, 40) == QtGui.QColor(PALETTE[3])  # back on the edited first image
-    assert sorted(p.name for p in folder.iterdir()) == ["001.png", "001_edited.png", "002.png", "003.png"]
+    # back on the first image, its frame still editable (F-80)
+    assert annotations_path(folder / "001.png").exists() and [i.kind for i in annotations(ed)] == ["frame"]
+    assert ed.render().pixelColor(20, 40) == QtGui.QColor(PALETTE[3])
+    assert sorted(p.name for p in folder.iterdir()) == ["001.png", "001_edited.json", "001_edited.png",
+                                                          "002.png", "003.png"]
     assert ed.strip.count() == 1  # the recording is one entry
 
 
@@ -1399,8 +1517,8 @@ def test_every_toolbar_button_has_an_icon_and_a_tooltip_with_its_key(ed):
     assert bar.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly and bar.iconSize() == QtCore.QSize(24, 24)
     native = QtGui.QKeySequence.SequenceFormat.NativeText
     buttons = [a for a in bar.actions() if not a.isSeparator() and not isinstance(a, QtWidgets.QWidgetAction)]
-    assert [a.text() for a in buttons] == ["Select", "Frame", "Arrow", "Text", "Number", "Blur", "Redact", "Crop", "Undo", "Redo",
-                                          "Delete", "Copy", "Paste", "Copy text", "Save", "Save as", "< Prev", "Next >",
+    assert [a.text() for a in buttons] == ["Select", "Frame", "Arrow", "Text", "Number", "Blur", "Redact", "Crop",
+                                          "Reset crop", "Undo", "Redo", "Delete", "Copy", "Paste", "Copy text", "Save", "Save as", "< Prev", "Next >",
                                           "Always on top", "?"]
     pixels = set()
     for act in buttons:
