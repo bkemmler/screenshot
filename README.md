@@ -1,7 +1,7 @@
 # screenshot
 
 Snagit-like capture tool for Linux (X11), macOS and Windows: press a hotkey, capture, annotate,
-paste. It runs in the tray and needs no installation. **Version 1.10.0**
+paste. It runs in the tray and needs no installation. **Version 1.11.0**
 
 ![The editor with a frame, an arrow, a number, a text and a blurred column; the strip of recent captures below](docs/images/editor.png)
 
@@ -192,7 +192,7 @@ YYYY-MM-DD_HH-MM-SS_steps/001.png, 002.png, ...
 A second capture within the same second gets `_2`, `_3`, ...; no file is ever overwritten
 or deleted. Exceptions: the editor's own `_edited.png` and `_edited.json` (see [Editor](#editor)), and
 **Cancel** in the Steps control window, which deletes that recording's own folder (see
-[Steps](#steps)), and `Delete` in the editor's strip, which moves a capture to the trash
+[Steps](#steps)), and `Delete` in the editor, which moves a capture to the trash
 (see [Editor](#editor)).
 The unchanged image is also put on the clipboard and opened in the editor. The mouse
 pointer is not part of the image.
@@ -330,6 +330,7 @@ The help window lists the same lines as this table (it is built from one list in
 |---|---|
 | `Ctrl+Z` / `Ctrl+Y` or `Ctrl+Shift+Z` | Undo / redo (everything: add, move, resize, style, delete, text, crop) |
 | `Delete`, `Backspace` | Delete the selected annotations |
+| `Delete` | In the image, with nothing selected: move the image shown to the trash (see **Deleting** below) |
 | `Ctrl+C` | Copy the edited image to the clipboard |
 | `Ctrl+V` | Open the image of the clipboard as a new capture, see **Paste** below; while a text is edited, paste text into it |
 | `Ctrl+T` | Copy the text of the image to the clipboard (German and English), see **Copy text** below |
@@ -439,9 +440,16 @@ system trash at once, without asking; its `_edited.png` and `_edited.json` go wi
 as its whole folder. Restore it from the trash if that was a mistake. The status bar says
 "Moved to the trash: <name>". The mark moves to the next older capture (at the end of the
 list to the newer one) and the focus stays in the strip. If the deleted capture was the one
-shown, the editor opens the newly marked one; its unsaved annotations are dropped. With the
-focus in the image, both keys delete only the selected annotations. Where the drive has no
-trash (some network drives and USB sticks), nothing is deleted and a message says so.
+shown, the editor opens the newly marked one; its unsaved annotations are dropped.
+
+With the focus in the image, `Delete` removes the selected annotations; with nothing selected it
+moves the image shown to the trash. The toolbar button **Delete** does the same, wherever the
+focus is. Of a Steps recording only the image shown goes, and the others keep their numbers
+(`001.png`, `003.png`); with its last image the whole folder goes. `Backspace` in the image only
+ever deletes annotations; on a Mac notebook use `Fn`+`Backspace` or the button for the image.
+
+Where the drive has no trash (some network drives and USB sticks), nothing is deleted and a
+message says so.
 
 If there are older captures, the last entry of the strip is a triangle pointing right
 ("Older captures"); from the second page on, the first entry is a triangle pointing left

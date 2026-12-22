@@ -45,6 +45,7 @@ SK = QtGui.QKeySequence.StandardKey
 HELP_KEYS = [
     ((SK.Undo, SK.Redo), "Undo / redo"),
     ((SK.Delete, "Backspace"), "Delete the selected annotations"),
+    ((SK.Delete,), "In the image, with nothing selected: move the image shown to the trash"),
     ((SK.Copy,), "Copy the edited image to the clipboard"),
     ((SK.Paste,), "Open the image of the clipboard as a new capture"),
     (("Ctrl+T",), "Copy the text of the image to the clipboard (German and English)"),
@@ -709,7 +710,8 @@ class Editor(QtWidgets.QMainWindow):
         for act, label in ((undo, "Undo"), (redo, "Redo")):  # F-68: the text changes with the stack, the tooltip stays
             act.setToolTip(f"{label} ({act.shortcut().toString(QtGui.QKeySequence.SequenceFormat.NativeText)})")
         bar.addActions([undo, redo])
-        self.add_action(bar, "Delete", self.delete, [QtGui.QKeySequence.StandardKey.Delete, Qt.Key.Key_Backspace])
+        delete = self.add_action(bar, "Delete", self.delete_or_trash, QtGui.QKeySequence.StandardKey.Delete)
+        delete.setAutoRepeat(False)  # F-81: a held key must not empty the folder
         bar.addSeparator()
         self.add_action(bar, "Copy", self.copy, QtGui.QKeySequence.StandardKey.Copy)
         self.add_action(bar, "Paste", self.paste, QtGui.QKeySequence.StandardKey.Paste)
@@ -743,6 +745,7 @@ class Editor(QtWidgets.QMainWindow):
         zoom_out = {QtGui.QKeySequence(k).toString(): QtGui.QKeySequence(k) for k in [
             *QtGui.QKeySequence.keyBindings(QtGui.QKeySequence.StandardKey.ZoomOut), "Ctrl+-"]}
         for keys, slot in ((QtGui.QKeySequence(Qt.Key.Key_Escape), self.escape),
+                           (QtGui.QKeySequence(Qt.Key.Key_Backspace), self.delete),  # F-81: annotations only
                            (QtGui.QKeySequence(Qt.Key.Key_F6), self.toggle_focus),
                            (list(zoom_in.values()), lambda: self.zoom_key(1)),
                            (list(zoom_out.values()), lambda: self.zoom_key(-1)),
@@ -1198,24 +1201,54 @@ class Editor(QtWidgets.QMainWindow):
         data = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
         if not isinstance(data, str):
             return  # no mark, or a triangle (F-69)
-        path = Path(data)
+        self.trash_entry(Path(data))
+
+    def trash_files(self, path):
+        """Move an image with its edited version and annotations, or a folder, to the trash;
+        False if nothing was deleted."""
         extra = [p for p in (edited_path(path), annotations_path(path)) if path.is_file() and p.exists()]
         for p in [path, *extra]:
             err = move_to_trash(p)
             if err is not None:
                 log.error("editor: could not move %s to the trash: %s", p, err)
                 self.problem.emit(f"Could not move {p.name} to the trash: {err}\n\nDetails in the log.")
-                if p == path:
-                    return  # nothing was deleted
-                break
+                return p != path
             log.info("editor: moved %s to the trash", p)
+        return True
+
+    def trash_shown(self):
+        """F-81: move the image shown to the trash; of a Steps recording only this image, the
+        others keep their numbers, and with its last image the whole folder."""
+        if self.no_image():
+            return
+        if self.path is None:
+            self.statusBar().showMessage("This image is not saved, there is no file to delete", 5000)
+            return
+        if len(self.pages) == 1:
+            self.trash_entry(self.entry)
+            return
+        path, entry, i = self.path, self.entry, self.page
+        if not self.trash_files(path):
+            return
+        rest = [p for p in self.pages if p != path]
+        self.show_empty()  # discards the annotations instead of saving them next to the deleted file
+        self.entry, self.pages = entry, rest
+        if self.show_page(min(i, len(rest) - 1)):
+            self.refresh_strip(follow=True)
+        else:
+            self.show_empty()
+        self.statusBar().showMessage(f"Moved to the trash: {entry.name}/{path.name}", 5000)
+
+    def trash_entry(self, path):
+        if not self.trash_files(path):
+            return
         i = self.captures.index(path) if path in self.captures else 0
         rest = [c for c in self.captures if c != path]
         target = rest[min(i, len(rest) - 1)] if rest else None
         if path == self.entry:
             self.show_empty()  # discards the annotations instead of saving them next to the deleted file
             if target is not None:
-                self.open_entry(target)  # keeps the focus in the strip
+                self.open_entry(target)  # keeps the focus where it is
         else:
             self.strip_page = rest.index(target) // STRIP_SIZE if target is not None else 0
             self.refresh_strip()
@@ -1380,6 +1413,14 @@ class Editor(QtWidgets.QMainWindow):
         items = self.scene.selectedItems()
         if items:
             self.remove_items(items)
+
+    def delete_or_trash(self):
+        """F-81: the selected annotations, otherwise the image shown. A caption being edited or a
+        shape being drawn never costs the image."""
+        if self.scene.selectedItems() or any(isinstance(i, Text) and i.before is not None for i in self.scene.items()):
+            self.delete()
+        elif self.view.temp is None:
+            self.trash_shown()
 
     def text_done(self, item, before):
         if not item.toPlainText().strip():  # an empty caption is no annotation

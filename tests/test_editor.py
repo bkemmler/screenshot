@@ -201,12 +201,69 @@ def test_move_to_trash_reports_the_error(tmp_path):
     assert editor_module.move_to_trash(tmp_path / "missing.png")  # Qt's error text, nothing raised
 
 
-def test_delete_in_the_image_keeps_the_capture(ed, tmp_path, monkeypatch, trash):
-    _older, _folder, newest, _opened = strip_with_three(ed, tmp_path, monkeypatch)
+def test_delete_in_the_image_takes_the_selected_annotations_first_then_the_capture(ed, tmp_path, monkeypatch, trash):
+    _older, folder, newest, _opened = strip_with_three(ed, tmp_path, monkeypatch)
     add_shape(ed, "frame", 10, 10, 50, 50).setSelected(True)
     ed.view.setFocus()
     QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Delete)
     assert annotations(ed) == [] and newest.exists() and ed.strip.count() == 3
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Backspace)  # F-81: never the image
+    assert newest.exists()
+    QtTest.QTest.keyClick(ed.view, Qt.Key.Key_Delete)
+    assert not newest.exists() and (trash.path / newest.name).exists() and not edited_path(newest).exists()
+    assert ed.entry == folder and ed.strip.count() == 2 and ed.view.hasFocus() and ed.problems == []
+
+
+def delete_action(ed):
+    return next(a for a in ed.findChildren(QtGui.QAction) if a.text() == "Delete")
+
+
+def test_the_trash_button_takes_one_image_of_a_recording_and_the_folder_with_the_last(ed, tmp_path, monkeypatch, trash):
+    older, folder, _newest, _opened = strip_with_three(ed, tmp_path, monkeypatch)
+    make_image(folder / "003.png", "blue")
+    ed.open_steps(folder)
+    ed.go(1)
+    add_shape(ed, "frame", 10, 10, 50, 50)
+    ed.save()
+    add_shape(ed, "frame", 20, 20, 60, 60)  # not saved: dropped, not written next to the deleted file
+    delete_action(ed).trigger()
+    assert sorted(p.name for p in folder.iterdir()) == ["001.png", "003.png"]
+    assert sorted(p.name for p in trash.path.iterdir()) == ["002.png", "002_edited.json", "002_edited.png"]
+    assert ed.entry == folder and ed.path == folder / "003.png" and ed.page == 1 and len(ed.pages) == 2
+    assert ed.statusBar().currentMessage() == f"Moved to the trash: {folder.name}/002.png"
+    assert ed.strip.currentItem().toolTip() == folder.name and ed.strip.count() == 3
+    delete_action(ed).trigger()  # the last page: the one before is shown
+    assert ed.path == folder / "001.png" and ed.page == 0
+    delete_action(ed).trigger()
+    assert not folder.exists() and (trash.path / folder.name / "001.png").exists()
+    assert ed.entry == older and ed.problems == []
+
+
+def test_the_trash_button_never_takes_the_image_with_a_caption_or_a_shape_in_progress(ed, tmp_path, monkeypatch, trash):
+    _older, _folder, newest, _opened = strip_with_three(ed, tmp_path, monkeypatch)
+    item = Text(ed, P(20, 20), PALETTE[0], 20)
+    ed.scene.addItem(item)
+    item.edit()
+    delete_action(ed).trigger()  # an empty caption: dropped
+    assert newest.exists() and annotations(ed) == []
+    ed.view.temp = object()
+    delete_action(ed).trigger()
+    ed.view.temp = None
+    assert newest.exists() and not delete_action(ed).autoRepeat()
+
+
+def test_the_trash_button_without_a_file_or_a_trash(ed, tmp_path, monkeypatch, trash):
+    _older, folder, _newest, _opened = strip_with_three(ed, tmp_path, monkeypatch)
+    ed.open_steps(folder)
+    trash.works = False
+    delete_action(ed).trigger()
+    assert ed.path == folder / "001.png" and len(ed.pages) == 2 and len(ed.problems) == 1
+    ed.open_capture(None, QtGui.QPixmap(50, 50))
+    delete_action(ed).trigger()
+    assert "not saved" in ed.statusBar().currentMessage() and ed.background is not None
+    ed.show_empty()
+    delete_action(ed).trigger()
+    assert ed.statusBar().currentMessage() == "No image is open" and len(ed.problems) == 1
 
 
 def test_without_a_trash_nothing_is_deleted(ed, tmp_path, monkeypatch, trash, caplog):

@@ -1,6 +1,6 @@
 # Requirements specification `screenshot`
 
-As of 2026-12-22, document version 11 (F-80 added and implemented, it replaces F-34; version 10: F-79 added and implemented; version 9: F-74 to F-78 added, implemented and accepted on Linux; version 8: F-18, F-29, F-45 added to M5 after a third alignment; version 7: M5 implemented; M3 and M4 accepted on Linux; version 4: F-05 refined after a second alignment: F-05, F-06, F-17,
+As of 2026-12-22, document version 12 (F-81 added and implemented, it changes F-72; version 11: F-80 added and implemented, it replaces F-34; version 10: F-79 added and implemented; version 9: F-74 to F-78 added, implemented and accepted on Linux; version 8: F-18, F-29, F-45 added to M5 after a third alignment; version 7: M5 implemented; M3 and M4 accepted on Linux; version 4: F-05 refined after a second alignment: F-05, F-06, F-17,
 F-25, F-27, F-28, F-32, F-36).
 Basis: the alignment of 2026-12-18 (questions Q1 to Q40), the alignment on F-05 of the same
 day (questions Q1 to Q17) and the [feasibility report](Machbarkeit.md) (German).
@@ -85,7 +85,7 @@ step recorder, and none combines scrolling capture, video and an editor on Linux
 | F-32 | "Save" writes the edited version next to the original: `…_edited.png`. The original stays unchanged. There is one edited version per capture: editing the same capture again overwrites it; "Save as" keeps variants. | ✅ approved | M4 |
 | F-33 | "Save as" asks for location and format (PNG or JPG). | ✅ approved | M4 |
 | F-34 | There is no project format. Annotations cannot be changed individually after closing. | replaced by F-80 (was ✅ approved) | M4 |
-| F-35 | Nothing is deleted automatically. Exceptions, both triggered by the user: "Cancel" in the Steps control window (F-18), and moving a capture to the system trash from the strip (F-72, version 1.6). | ✅ approved | M1 |
+| F-35 | Nothing is deleted automatically. Exceptions, both triggered by the user: "Cancel" in the Steps control window (F-18), and moving a capture to the system trash from the strip (F-72, version 1.6) or the image (F-81, version 1.11). | ✅ approved | M1 |
 | F-36 | Unsaved annotations are saved silently as `…_edited.png` (F-32) on every change of image (a new capture, a click in the strip F-26) and when the editor window is closed; no question is asked. An image without annotations produces no `…_edited.png`. | ✅ approved | M4 |
 
 ### 3.5 Shortcuts and background operation
@@ -140,7 +140,7 @@ Agreed with the client on 2026-12-20.
 
 | No. | Requirement | Status | Note |
 |---|---|---|---|
-| F-72 | **Move a capture to the trash with `Delete`:** only while the strip of the editor has the focus, `Delete` and `Backspace` move the entry marked in the strip to the system trash (Linux, macOS, Windows; Qt's own trash function, no new dependency). With a capture its edited version (`…_edited.png`) goes too; a Steps recording goes as its whole folder. In the image both keys keep deleting only the selected annotations. No confirmation: the status bar says "Moved to the trash: <name>", the log records it. Where there is no trash (network drive, USB stick, …) nothing is deleted, a message says so and the log has the details. Afterwards the mark is on the next older entry (at the end of the list: the newer one) and the focus stays in the strip. If the editor showed the deleted entry, it opens the newly marked one; unsaved annotations of the deleted one are discarded without asking. If it was the last capture, the editor shows no image. One line in the key help. Not included: several entries at once, undo with `Ctrl+Z` (restore from the trash), a toolbar button. Changes F-35. Since F-80 the `…_edited.json` goes too. | ✅ approved for Linux on 2026-12-20 | added 2026-12-20 (1.6.0, Claude Opus 5.5) |
+| F-72 | **Move a capture to the trash with `Delete`:** only while the strip of the editor has the focus, `Delete` and `Backspace` move the entry marked in the strip to the system trash (Linux, macOS, Windows; Qt's own trash function, no new dependency). With a capture its edited version (`…_edited.png`) goes too; a Steps recording goes as its whole folder. In the image both keys keep deleting only the selected annotations. No confirmation: the status bar says "Moved to the trash: <name>", the log records it. Where there is no trash (network drive, USB stick, …) nothing is deleted, a message says so and the log has the details. Afterwards the mark is on the next older entry (at the end of the list: the newer one) and the focus stays in the strip. If the editor showed the deleted entry, it opens the newly marked one; unsaved annotations of the deleted one are discarded without asking. If it was the last capture, the editor shows no image. One line in the key help. Not included: several entries at once, undo with `Ctrl+Z` (restore from the trash), a toolbar button. Changes F-35. Since F-80 the `…_edited.json` goes too. `Delete` in the image and the toolbar button: see F-81. | ✅ approved for Linux on 2026-12-20 | added 2026-12-20 (1.6.0, Claude Opus 5.5) |
 
 ### 3.10 Scrolling capture (version 1.7)
 
@@ -178,6 +178,12 @@ Agreed with the client on 2026-12-22 for version 1.10:
 | No. | Requirement | Status | Note |
 |---|---|---|---|
 | F-80 | **Annotations stay editable:** saving (`Ctrl+S` and the silent save, F-36) also writes `…_edited.json` next to `…_edited.png`: all annotations, the crop and a checksum of the PNG; for Steps one per image. Opening the capture again shows the original with the annotations as movable, changeable, deletable objects, redacted areas included; the undo history starts empty. If the JSON is missing, damaged or does not match the PNG, the PNG opens with the annotations merged in, as before; damaged or not matching: also a status bar message and a log entry. A button "Reset crop" shows the whole image again and can be undone. If all annotations are deleted, both files are overwritten, not removed. `Delete` in the strip takes the JSON along (F-72). If only the JSON cannot be written: message and log, the image counts as saved. "Save as" and Copy write no JSON. Always on, no setting. | 🔧 implemented (1.10.0) | added 2026-12-22 (Claude Opus 5.6); replaces F-34; decisions under "M6: state and deviations" |
+
+Agreed with the client on 2026-12-22 for version 1.11:
+
+| No. | Requirement | Status | Note |
+|---|---|---|---|
+| F-81 | **Delete the image shown:** the toolbar button "Delete" and the key `Delete` in the image remove the selected annotations; with nothing selected they move the image shown to the system trash, with its `…_edited.png` and `…_edited.json`, without asking, and the next one is shown. Of a Steps recording only the image shown goes, the others keep their numbers; with its last image the whole folder goes. `Backspace` in the image only deletes annotations. In the strip nothing changes (F-72). Unsaved annotations of the deleted image are dropped. | 🔧 implemented (1.11.0) | added 2026-12-22 (Claude Opus 5.6); changes F-35 and F-72; decisions under "M6: state and deviations" |
 
 ### 3.12 README pictures
 
@@ -425,6 +431,7 @@ after a restart; zoom and keyboard are not logged.
 | F-74 to F-78 | 264 automatic tests green on Linux with all five; README pictures rendered again (new toolbar icons, new fields of the settings dialog). No CI run yet. Accepted by the client on Linux on 2026-12-22 ("passt", without a report on single points). | Windows and macOS |
 | F-79 | Version 1.9.0 (Claude Opus 5.6). Only the "Later" button counts as an answer (stored as `permissions_asked`), not closing the window: macOS offers to restart the program after Screen Recording was allowed, and the window must then come back for the other two. The window stays on top, because a tray program has no Dock icon to find it again. It replaces the former warning about Screen Recording. Not checked: the real prompts and pages of System Settings on macOS. | client's test on macOS |
 | F-80 | Version 1.10.0 (Claude Opus 5.6). A file of its own instead of data inside the PNG: a PNG passed on carries nothing hidden. The JSON holds coordinates, styles and the typed texts, no image content. The checksum also covers a PNG edited with an older version. An image opened with merged annotations gets no JSON on saving, because the new annotations alone would be drawn on the original without the older ones. No own release 1.9.0: F-79 and F-80 are tested together on macOS with 1.10.0. Not checked: real screen, macOS, Windows. | client's test on Linux, macOS and Windows |
+| F-81 | Version 1.11.0 (Claude Opus 5.6). Reported by the client: the trash button and `Delete` did nothing in the image. The button always acts on the image shown, also while another entry is marked in the strip. A held key deletes only once; while a caption is edited or a shape is drawn, the image is never deleted. An unsaved capture has no file: only a status bar message. Known risk: a second `Delete` after deleting an annotation takes the image; it can be restored from the trash. Not checked: real screen, macOS, Windows. | client's test on Linux, macOS and Windows |
 
 ## 8. Open points and risks
 
