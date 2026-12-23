@@ -1,4 +1,4 @@
-"""Editor on the offscreen platform (F-17, F-20 to F-28, F-32 to F-36, F-60 to F-72, F-80)."""
+"""Editor on the offscreen platform (F-17, F-20 to F-28, F-32 to F-36, F-60 to F-72, F-80, F-83, F-84)."""
 import gc
 import html
 import json
@@ -1574,8 +1574,8 @@ def test_every_toolbar_button_has_an_icon_and_a_tooltip_with_its_key(ed):
     assert bar.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly and bar.iconSize() == QtCore.QSize(24, 24)
     native = QtGui.QKeySequence.SequenceFormat.NativeText
     buttons = [a for a in bar.actions() if not a.isSeparator() and not isinstance(a, QtWidgets.QWidgetAction)]
-    assert [a.text() for a in buttons] == ["Select", "Frame", "Arrow", "Text", "Number", "Blur", "Redact", "Crop",
-                                          "Reset crop", "Undo", "Redo", "Delete", "Copy", "Paste", "Copy text", "Save", "Save as", "< Prev", "Next >",
+    assert [a.text() for a in buttons] == ["Select", "Frame", "Arrow", "Text", "Number", "Blur", "Redact",
+                                          "Suggest redactions", "Crop", "Reset crop", "Undo", "Redo", "Delete", "Copy", "Paste", "Copy text", "Save", "Save as", "< Prev", "Next >",
                                           "Always on top", "?"]
     pixels = set()
     for act in buttons:
@@ -1765,8 +1765,130 @@ def test_a_slow_recognition_is_aborted_and_quit_kills_a_running_one(ed, tmp_path
     assert "aborted" in ed.statusBar().currentMessage()
     monkeypatch.setattr(editor_module, "OCR_TIMEOUT", 30000)
     ed.ocr_action.trigger()
-    proc, png, _ = ed.ocr
+    proc, png, *_ = ed.ocr
     ed.close()  # only hides: the recognition goes on
     assert ed.ocr is not None
     ed.stop_ocr()  # what Quit does
     assert ed.ocr is None and proc.state() == QtCore.QProcess.ProcessState.NotRunning and not Path(png).exists()
+
+
+# --- suggest redactions (F-83) -----------------------------------------------------------------
+
+CONTACT = ("Mail: max.muster@example.com", "Rechnung vom 23.12.2026", "Tel: 040 1234567")
+
+
+def suggest(e):
+    e.suggest_action.trigger()
+    assert e.ocr is not None and not e.suggest_action.isEnabled() and not e.ocr_action.isEnabled()
+    wait_done(e)
+    assert e.suggest_action.isEnabled() and e.ocr_action.isEnabled()
+
+
+def dark(image, x1, y1, x2, y2):
+    """Pixels of `image` in the rectangle that are neither white nor covered: visible text."""
+    return sum(image.pixelColor(x, y).lightness() < 128 for x in range(x1, x2) for y in range(y1, y2))
+
+
+def test_suggested_redactions_cover_the_values_as_one_undo_step(ed, tmp_path, caplog):
+    caplog.set_level("INFO", "screenshot")
+    ed.open_capture(text_capture(tmp_path / "c.png", CONTACT), None)
+    QtGui.QGuiApplication.clipboard().setText("keep")
+    suggest(ed)
+    areas = sorted((i.pixels() for i in annotations(ed)), key=lambda r: r.top())
+    assert [i.kind for i in annotations(ed)] == ["redact", "redact"]
+    assert areas[0].top() < 32 < areas[0].bottom() and areas[1].top() < 112 < areas[1].bottom()  # lines 1 and 3
+    assert areas[0].left() > 30 and areas[1].left() > 20  # "Mail:" and "Tel:" stay
+    right = max(x for x in range(420) if dark(ed.image, x, 20, x + 1, 50))  # where the address ends
+    assert areas[0].right() >= right
+    assert ed.statusBar().currentMessage() == "2 areas redacted, please check the image"
+    assert QtGui.QGuiApplication.clipboard().text() == "keep" and not ed.scene.selectedItems()
+    assert "max.muster" not in caplog.text and "1234567" not in caplog.text
+    suggest(ed)  # what is covered already is not proposed again
+    assert len(annotations(ed)) == 2
+    assert ed.statusBar().currentMessage().startswith("No e-mail address, IBAN or phone number found")
+    ed.stack.undo()
+    assert annotations(ed) == []
+
+
+def test_suggestions_fit_a_crop_and_look_under_a_blur(ed, tmp_path):
+    ed.open_capture(text_capture(tmp_path / "c.png", CONTACT), None)
+    add_shape(ed, "blur", 0, 90, 300, 119)
+    ed.crop_to(QtCore.QRectF(5, 85, 400, 50))
+    suggest(ed)
+    [item] = [i for i in annotations(ed) if i.kind == "redact"]
+    assert item.pixels().top() < 112 < item.pixels().bottom() and item.pixels().left() > 20
+    assert ed.crop.contains(QtCore.QRectF(item.pixels()))
+    assert ed.statusBar().currentMessage() == "1 area redacted, please check the image"
+
+
+def test_suggestions_are_dropped_when_another_image_is_shown(ed, tmp_path):
+    ed.open_capture(text_capture(tmp_path / "c.png", CONTACT), None)
+    ed.suggest_action.trigger()
+    ed.open_capture(make_image(tmp_path / "blank.png"), None)
+    wait_done(ed)
+    assert annotations(ed) == [] and "nothing was redacted" in ed.statusBar().currentMessage()
+
+
+def test_without_tesseract_suggest_redactions_is_disabled(ed_with, tmp_path):
+    e = ed_with(None)
+    e.open_capture(text_capture(tmp_path / "c.png", CONTACT), None)
+    assert not e.suggest_action.isEnabled() and "not available" in e.suggest_action.toolTip()
+
+
+# --- dragging out of the strip (F-84) ----------------------------------------------------------
+
+@pytest.fixture
+def dragged(monkeypatch):
+    """Every drag started: (file names, allowed action); no real drag, which would wait for the mouse."""
+    seen = []
+
+    class Drag(QtGui.QDrag):
+        def exec(self, action):
+            seen.append(([Path(u.toLocalFile()).name for u in self.mimeData().urls()], action))
+            return action
+
+    monkeypatch.setattr(editor_module.QtGui, "QDrag", Drag)
+    return seen
+
+
+def test_a_strip_entry_is_dragged_as_a_copy_of_its_newest_version(ed, tmp_path, monkeypatch, dragged):
+    older, folder, _newest, opened = strip_with_three(ed, tmp_path, monkeypatch)
+    make_image(edited_path(folder / "002.png"))
+    for row in (2, 1):
+        ed.strip.setCurrentRow(row)
+        ed.strip.startDrag(Qt.DropAction.MoveAction)
+    copy = Qt.DropAction.CopyAction
+    assert dragged == [([older.name], copy), (["001.png", "002_edited.png"], copy)]
+    assert older.exists() and opened == []
+    older.unlink()
+    ed.strip.setCurrentRow(2)
+    ed.strip.startDrag(copy)
+    assert len(dragged) == 2 and "no longer there" in ed.statusBar().currentMessage()
+
+
+def test_unsaved_redactions_are_saved_before_the_drag_or_nothing_is_dragged(ed, tmp_path, monkeypatch, dragged):
+    _older, _folder, newest, _opened = strip_with_three(ed, tmp_path, monkeypatch)
+    add_shape(ed, "redact", 10, 10, 60, 60)
+    ed.strip.setCurrentRow(0)
+
+    def full(*_a, **_k):
+        raise OSError("disk full")
+    with monkeypatch.context() as m:
+        m.setattr(ed, "save", full)
+        ed.strip.startDrag(Qt.DropAction.CopyAction)
+    assert dragged == [] and "disk full" in ed.problems[0] and "Nothing was dragged" in ed.problems[0]
+    ed.strip.startDrag(Qt.DropAction.CopyAction)
+    assert dragged == [([edited_path(newest).name], Qt.DropAction.CopyAction)] and ed.stack.isClean()
+    assert QtGui.QImage(str(edited_path(newest))).pixelColor(30, 30) == QtGui.QColor("black")
+
+
+def test_moving_the_mouse_with_the_button_down_starts_the_drag(ed, tmp_path, monkeypatch, dragged):
+    older, _folder, _newest, opened = strip_with_three(ed, tmp_path, monkeypatch)
+    vp, start = ed.strip.viewport(), ed.strip.visualItemRect(ed.strip.item(2)).center()
+    QtTest.QTest.mousePress(vp, Qt.MouseButton.LeftButton, pos=start)
+    for dx in (10, 40):
+        pos = QtCore.QPointF(start + QtCore.QPoint(dx, 0))
+        QtWidgets.QApplication.sendEvent(vp, QtGui.QMouseEvent(
+            QtCore.QEvent.Type.MouseMove, pos, vp.mapToGlobal(pos), Qt.MouseButton.NoButton,
+            Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+    assert [names for names, _action in dragged] == [[older.name]] and opened == []

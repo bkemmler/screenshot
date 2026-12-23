@@ -1,8 +1,8 @@
 """Text recognition with the bundled Tesseract (F-70, F-71): the package tesserocr brings
 Tesseract and its libraries, screenshot/tessdata the German and English language data.
 
-The editor runs `recognise` in a second process of screenshot itself (`--ocr IMAGE RESULT`, see
-__main__.py): the library cannot be stopped inside a thread, a process can be killed after
+The editor runs `recognise` in a second process of screenshot itself (`--ocr IMAGE RESULT [words]`,
+see __main__.py): the library cannot be stopped inside a thread, a process can be killed after
 OCR_TIMEOUT and on Quit. That process imports neither the app nor its logging; it hands the
 text, or on failure the error, to the editor in the file RESULT.
 """
@@ -25,8 +25,9 @@ def version():
     return tesserocr.tesseract_version().split()[1]  # "tesseract 5.5.4\n leptonica-…"
 
 
-def recognise(image, result):
+def recognise(image, result, words=None):
     """Write the text of the PNG `image` to `result` (UTF-8); exit code 1 with the error there.
+    With `words` (any value) Tesseract's table of words and their positions instead (F-83).
     Qt reads the image: Leptonica's own reader cannot open non-ASCII paths on Windows
     (a user folder like C:\\Users\\Jürgen)."""
     try:
@@ -39,7 +40,7 @@ def recognise(image, result):
         with PyTessBaseAPI(path=str(TESSDATA), lang=LANGS) as api:
             api.SetImageBytes(bytes(img.constBits()), img.width(), img.height(), 3, img.bytesPerLine())
             api.SetSourceResolution(round(img.dotsPerMeterX() * 0.0254))  # as the Tesseract program reads the PNG
-            text, code = api.GetUTF8Text(), 0
+            text, code = api.GetTSVText(0) if words else api.GetUTF8Text(), 0
     except Exception:
         text, code = traceback.format_exc(), 1
     Path(result).write_text(text, encoding="utf-8")

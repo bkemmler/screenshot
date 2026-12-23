@@ -1,7 +1,7 @@
 # screenshot
 
 Screen capture tool for Linux (X11), macOS and Windows: press a hotkey, capture, annotate,
-paste. It runs in the tray and needs no installation. **Version 1.12.2**
+paste. It runs in the tray and needs no installation. **Version 1.13.0**
 
 ![The editor with a frame, an arrow, a number, a text and a blurred column; the strip of recent captures below](docs/images/editor.png)
 
@@ -30,13 +30,14 @@ when it stops. `Ctrl+Alt+E` opens the editor at any time.
 |---|---|
 | Annotate | Frames, arrows, texts and numbered circles in six colours and three sizes, with undo and redo |
 | Redact | Cover passwords and names with opaque black |
+| Suggest redactions | Find e-mail addresses, IBANs and phone numbers in the image and cover them; check the result |
 | Blur | Pixelate an area, for looks only |
 | Edit again later | Open an edited capture again and move, change or delete each annotation, or undo the crop |
 | Crop | Keep only the part you need |
 | Copy text | Copy the text of the image; the recognition is built in and runs on your computer |
 | Paste | Open an image from the clipboard, or an image file copied in the file manager |
 | Zoom | Up to 800 %, with keys or `Ctrl` + wheel |
-| Strip | Browse all earlier captures below the image, open them or move them to the trash |
+| Strip | Browse all earlier captures below the image, open them, drag them into another program or move them to the trash |
 
 **Everyday use**
 
@@ -316,7 +317,7 @@ image; Copy, Copy text, Save and Save as then only say "No image is open" in the
 
 **Toolbar:** every button shows an icon only (drawn by the program in the theme's text
 colour, the same on all platforms); its tooltip gives the name and the key, e.g. "Frame (R)".
-From left to right: the eight tools, Reset crop, colour and size, Undo, Redo, Delete, Copy, Paste, Copy text, Save, Save as,
+From left to right: the eight tools (with Suggest redactions after Redact), Reset crop, colour and size, Undo, Redo, Delete, Copy, Paste, Copy text, Save, Save as,
 Previous image, the page (e.g. `3 / 6`) and Next image (these three only for a Steps
 recording), Always on top and the key help (`?`).
 
@@ -344,6 +345,24 @@ right after the capture. So pass on only the `…_edited.png`, or press Copy fir
 `…_edited.json` next to it holds no image content, but the texts you typed. Frames,
 arrows, texts and numbers are drawn above a redacted area; delete them if they are confidential.
 
+**Suggest redactions** (`Shift+X`, the button next to Redact): reads the text of the image shown
+(only the crop, if there is one) and covers every e-mail address, IBAN and phone number it finds
+with a black area. The areas are ordinary Redact areas: move, resize or delete each one, or press
+`Ctrl+Z` once to remove them all. The status bar says "3 areas redacted, please check the image".
+**Always check the image before passing it on:** the detection misses things.
+
+- It does not look for names, addresses, passwords or customer numbers.
+- It depends on the text recognition. In a test with 252 made-up values (three fonts, three sizes,
+  light and dark) 2 were missed: e-mail addresses whose @ was read as a letter. A value wrapped
+  onto the next line is found only in part or not at all.
+- It rather covers too much: an IBAN with a wrong checksum counts, and a long number starting
+  with 0 can be taken for a phone number.
+- Text under a blur is searched as well. Your own texts (annotations) are not.
+- For a Steps recording it works on the image shown only; repeat it for each image.
+
+It runs on your computer, like **Copy text**, with the same 30-second limit, and is disabled if
+Tesseract cannot be loaded. The values found are not written to the log.
+
 **Keys:** `F1` or the `?` button at the end of the toolbar shows all keys in a small window,
 with the global shortcuts as currently set in the settings; `F1`, `Esc` or a click closes it.
 The help window lists the same lines as this table (it is built from one list in the code).
@@ -356,6 +375,7 @@ The help window lists the same lines as this table (it is built from one list in
 | `Ctrl+C` | Copy the edited image to the clipboard |
 | `Ctrl+V` | Open the image of the clipboard as a new capture, see **Paste** below; while a text is edited, paste text into it |
 | `Ctrl+T` | Copy the text of the image to the clipboard (German and English), see **Copy text** below |
+| `Shift+X` | Redact e-mail addresses, IBANs and phone numbers found in the image, see **Suggest redactions** above |
 | `Ctrl+S` | Save the edited image as `…_edited.png` (enabled after a change) |
 | `Ctrl+Shift+S` | Save as PNG or JPG (quality 90) anywhere |
 | `Ctrl++` / `Ctrl+-` | Zoom in / out in steps of 25 % (also `Ctrl+=` and the keypad keys) |
@@ -437,7 +457,7 @@ screenshot (Python package `tesserocr`, also when run from source), the German a
 language data (`tessdata_fast` 4.1.0) lie in `screenshot/tessdata/`. Both languages are
 always used together, on the image enlarged to twice its size (this reads small screen text
 better). The recognition runs in a second process of screenshot itself
-(`screenshot --ocr IMAGE RESULT`), so it can be aborted: the status bar shows
+(`screenshot --ocr IMAGE RESULT`, for Suggest redactions with `words` at the end), so it can be aborted: the status bar shows
 "Recognising text…", then "Copied 312 characters" (or "No text found in the image", the
 clipboard then stays as it was). Meanwhile the button is disabled and the editor stays
 usable; opening another image still copies the text of the first one. After 30 seconds the
@@ -456,6 +476,13 @@ a Steps recording counts as one entry; the last page holds the rest). Click one 
 With the strip focused (click it, `Down`, `Tab` or `F6` to it), the arrow keys, `Home` and
 `End` move the mark and `Enter` or `Space` opens the marked entry (a Steps recording at its
 first image); the focus stays in the strip. `Up` or `F6` returns to the image.
+
+**Dragging:** drag an entry from the strip into another program (mail, chat, file manager) to pass
+on its file. It is always a copy, the capture stays in the folder. The edited version
+(`…_edited.png`) is used if there is one, otherwise the original; unsaved annotations of the image
+shown are saved first, so its redactions are included. If that save fails, nothing is dragged and a
+message says so. A Steps recording hands over all its images as single files, each in its edited
+version if there is one.
 
 **Deleting:** with the strip focused, `Delete` or `Backspace` moves the marked capture to the
 system trash at once, without asking; its `_edited.png` and `_edited.json` go with it, a Steps recording goes
@@ -672,7 +699,8 @@ Qt and platform details, every screen with geometry and scale factor, every grab
 pixmap size, scale factor and a hint whether the image is blank, every capture with file
 name, the number of windows found for window capture, Steps start (region, folder) and
 stop (image count), every step with click position and how many milliseconds after the
-press the image was taken, every editor save with file name, every Open editor command
+press the image was taken, every editor save with file name, every drag from the strip with
+the file names, the number of suggested redactions, every Open editor command
 (also when it is ignored) and strip size change, every change of hotkeys,
 settings and the autostart entry, all errors with the full traceback, including unhandled
 errors and Qt warnings. The log is never rotated or trimmed; delete it while screenshot is
@@ -780,7 +808,9 @@ capturing, zoom keys and wheel, middle-button panning, drawing while zoomed, str
 and their fallback, `F6` / `Esc` / `Home` / `End`, the focus frame colour as actually
 painted, the toolbar icons and tooltips, Copy text: the image handed to Tesseract, the
 bundled version in the log, the disabled button without language data, errors of the
-recognition process, and with the bundled Tesseract the recognised text, timeout and Quit), the settings dialog (validation, recording shortcuts with the
+recognition process, and with the bundled Tesseract the recognised text, timeout and Quit;
+Suggest redactions: the patterns, the covered areas, undo, crop and blur; dragging from the strip
+up to the start of the drag, not the drop into a real program), the settings dialog (validation, recording shortcuts with the
 rules of all three platforms, pause while it is open, Save, Cancel, fallback when one is taken,
 keeping unknown settings keys, broken files), releasing hotkeys on all three platforms, and
 the autostart entries of all three platforms (written into a temporary folder or a fake

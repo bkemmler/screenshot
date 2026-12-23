@@ -1,4 +1,4 @@
-"""Editor window (F-05, F-17, F-20 to F-28, F-32 to F-36, F-60 to F-72, F-80).
+"""Editor window (F-05, F-17, F-20 to F-28, F-32 to F-36, F-60 to F-72, F-80, F-83, F-84).
 
 Scene coordinates are image pixels. The background is the capture; annotations are items on
 top of it. Saving writes the rendered image and, next to it, the annotations (F-80).
@@ -14,7 +14,7 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from . import ocr
+from . import ocr, sensitive
 from .core import LABELS, PALETTE, SIZES, THUMBS, log, save_png, store_editor_settings
 
 Qt = QtCore.Qt
@@ -49,6 +49,7 @@ HELP_KEYS = [
     ((SK.Copy,), "Copy the edited image to the clipboard"),
     ((SK.Paste,), "Open the image of the clipboard as a new capture"),
     (("Ctrl+T",), "Copy the text of the image to the clipboard (German and English)"),
+    (("Shift+X",), "Redact e-mail addresses, IBANs and phone numbers found in the image"),
     ((SK.Save,), "Save the edited image"),
     (("Ctrl+Shift+S",), "Save as PNG or JPG"),
     (("Ctrl++", "Ctrl+-"), "Zoom in / out"),
@@ -79,6 +80,7 @@ ICONS = {
     "Number": [("circle", 12, 12, 9), ("line", 10, 9, 13, 7, 13, 17), ("line", 10, 17, 16, 17)],
     "Blur": [("rect", 4, 4, 16, 16), *(("box", 4 + 4 * c, 4 + 4 * r, 4, 4) for r in range(4) for c in range(4) if (r + c) % 2)],
     "Redact": [("rect", 4, 4, 16, 16), ("box", 4, 9, 16, 6)],
+    "Suggest redactions": [("line", 3, 4, 20, 4), ("box", 2, 8, 9, 6), ("line", 3, 18, 8, 18), ("circle", 16, 14, 4), ("line", 19, 17, 22, 21)],
     "Crop": [("line", 7, 2, 7, 17, 22, 17), ("line", 2, 7, 17, 7, 17, 22)],
     "Reset crop": [("line", 3, 9, 3, 3, 9, 3), ("line", 15, 3, 21, 3, 21, 9), ("line", 21, 15, 21, 21, 15, 21),
                    ("line", 9, 21, 3, 21, 3, 15), ("rect", 8, 8, 8, 8)],
@@ -643,6 +645,31 @@ class View(QtWidgets.QGraphicsView):
             shape.setSelected(True)
 
 
+class Strip(QtWidgets.QListWidget):
+    """F-84: an entry can be dragged into another program, always as a copy of its files."""
+
+    def __init__(self, files):
+        super().__init__()
+        self.files = files  # entry path -> files to hand over
+
+    def startDrag(self, _actions):
+        item = self.currentItem()
+        data = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+        if not isinstance(data, str):
+            return  # a triangle (F-69)
+        icon = item.icon().pixmap(self.iconSize())  # before files(): its message may let the strip be rebuilt
+        files = self.files(Path(data))
+        if not files:
+            return
+        mime = QtCore.QMimeData()
+        mime.setUrls([QtCore.QUrl.fromLocalFile(str(f)) for f in files])
+        drag = QtGui.QDrag(self)
+        drag.setMimeData(mime)
+        drag.setPixmap(icon)
+        result = drag.exec(Qt.DropAction.CopyAction)  # copy only: a move would take the capture out of the folder
+        log.info("editor: dragged %s: %s", ", ".join(f.name for f in files), result.name)
+
+
 class Editor(QtWidgets.QMainWindow):
     """The one editor window (F-05). Shows one entry at a time: a capture, or a Steps recording
     whose images the user pages through (F-17). Signal `problem` carries user-readable errors."""
@@ -673,7 +700,7 @@ class Editor(QtWidgets.QMainWindow):
         self.strip_wheel = 0  # Ctrl+wheel over the strip not yet turned into a size step (F-62)
         self.view = View(self)
         self.tesseract = tesseract()  # F-71: checked once
-        self.ocr = None       # running recognition: (QProcess, temporary PNG, report); the result goes to PNG.txt
+        self.ocr = None       # running recognition: (QProcess, temporary PNG, report, found); the result goes to PNG.txt
 
         bar = self.addToolBar("Tools")
         bar.setMovable(False)
@@ -687,6 +714,11 @@ class Editor(QtWidgets.QMainWindow):
             act.triggered.connect(lambda _=False, n=name: self.set_tool(n))
             bar.addAction(act)
             self.tool_actions[name] = act
+            if name == "redact":
+                self.suggest_action = self.add_action(
+                    bar, "Suggest redactions", self.suggest_redactions, "Shift+X",
+                    None if self.tesseract else "Text recognition is not available, details in the log")
+                self.suggest_action.setEnabled(self.tesseract is not None)
         self.reset_crop_action = self.add_action(bar, "Reset crop", self.reset_crop)
         self.reset_crop_action.setEnabled(False)
         self.colour_box = QtWidgets.QComboBox()
@@ -756,11 +788,12 @@ class Editor(QtWidgets.QMainWindow):
             act.triggered.connect(slot)
             self.addAction(act)
 
-        self.strip = QtWidgets.QListWidget()
+        self.strip = Strip(self.drag_files)
         self.strip.setViewMode(QtWidgets.QListView.ViewMode.IconMode)
         self.strip.setFlow(QtWidgets.QListView.Flow.LeftToRight)
         self.strip.setWrapping(False)
         self.strip.setMovement(QtWidgets.QListView.Movement.Static)
+        self.strip.setDragDropMode(QtWidgets.QAbstractItemView.DragDropMode.DragOnly)  # F-84; after setMovement, which turns it off
         self.strip.viewport().installEventFilter(self)  # Ctrl+wheel changes the size (F-62)
         self.strip.itemClicked.connect(self.open_item)
         # F-29: not itemActivated, which fires on a single or double click depending on the platform
@@ -1192,6 +1225,26 @@ class Editor(QtWidgets.QMainWindow):
             bar.setValue(bar.minimum() if start else bar.maximum())
         log.info("editor: strip page %d of %d", self.strip_page + 1, max(1, math.ceil(len(self.captures) / STRIP_SIZE)))
 
+    def drag_files(self, path):
+        """F-84: the files a drag of the strip entry `path` hands over: the edited version where
+        there is one, for a Steps recording of every image. Unsaved annotations are saved first;
+        if that fails nothing is dragged, or the image would go out without its redactions."""
+        self.commit()
+        if path == self.entry and not self.stack.isClean():
+            try:
+                self.save()
+            except OSError as err:
+                log.exception("editor: could not save the edited image of %s, nothing dragged", self.path)
+                self.problem.emit(f"Could not save the edited image: {err}\n\nNothing was dragged."
+                                  "\n\nDetails in the log.")
+                return []
+        files = [source_path(p) for p in (step_images(path) if path.is_dir() else [path])]
+        files = [f for f in files if f.exists()]
+        if not files:
+            log.warning("editor: nothing to drag, no image at %s", path)
+            self.statusBar().showMessage(f"{path.name} is no longer there", 5000)
+        return files
+
     def trash(self):
         """F-72: move the capture marked in the strip to the system trash, a capture with its
         edited version and annotations, a Steps recording as its folder. Then the mark is on the next older entry
@@ -1564,14 +1617,14 @@ class Editor(QtWidgets.QMainWindow):
             self.problem.emit(f"Could not save the pasted image in {self.out}: {err}\n\nDetails in the log.")
         self.open_capture(path, QtGui.QPixmap.fromImage(image))
 
-    def ocr_image(self):
+    def ocr_image(self, hidden=AREAS):
         """F-70: what Tesseract reads: the capture without annotations, but with the areas under Blur
-        and Redact left empty (F-76), cut to the crop, at twice its size (measured: better on 8 to
-        11 pt screen text, never worse)."""
+        and Redact (`hidden`) left empty (F-76), cut to the crop, at twice its size (measured: better
+        on 8 to 11 pt screen text, never worse)."""
         image = self.image.convertToFormat(QtGui.QImage.Format.Format_RGB32)
         p = QtGui.QPainter(image)
         for i in self.scene.items():
-            if i is not self.background and i.kind in AREAS:
+            if i is not self.background and i.kind in hidden:
                 p.fillRect(i.pixels(), Qt.GlobalColor.white)
         p.end()
         return enlarged(image.copy(self.crop.toAlignedRect()))
@@ -1583,8 +1636,40 @@ class Editor(QtWidgets.QMainWindow):
         self.statusBar().showMessage("Recognising text…")
         self.read_text(self.ocr_image(), lambda message: self.statusBar().showMessage(message, 5000))
 
-    def read_text(self, image, report):
-        """F-70, F-74: recognise the text of `image` in the background; ocr_done copies it.
+    def suggest_redactions(self):
+        """F-83: cover e-mail addresses, IBANs and phone numbers found in the image shown with
+        Redact, as one undo step. What lies under a blur is searched too: a blur can sometimes be
+        read. The new areas are not selected, so that `Delete` does not remove them all."""
+        if self.no_image():
+            return
+        image, crop = self.image, self.crop.toAlignedRect()
+
+        def report(message):
+            self.statusBar().showMessage(message, 10000)
+
+        def found(tsv):
+            if self.image is not image:  # load() sets a new one each time
+                log.info("editor: redaction suggestions dropped, another image is shown")
+                report("Another image was opened meanwhile, nothing was redacted")
+                return
+            items = []
+            for area in sensitive.find(tsv):
+                left, top, right, bottom = (v / 2 for v in area)  # ocr_image() doubled the size
+                rect = QtCore.QRectF(QtCore.QPointF(left - 2, top - 2), QtCore.QPointF(right + 2, bottom + 2))
+                rect = QtCore.QRectF(rect.translated(crop.topLeft()).toAlignedRect().intersected(crop))
+                items.append(Shape(self, "redact", rect.topLeft(), rect.bottomRight()))
+            if items:
+                self.add_items("Suggest redactions", items)
+            log.info("editor: %d redactions suggested", len(items))
+            report(f"{len(items)} area{'s' * (len(items) != 1)} redacted, please check the image" if items else
+                   "No e-mail address, IBAN or phone number found, please check the image")
+
+        report("Looking for e-mail addresses, IBANs and phone numbers…")
+        self.read_text(self.ocr_image(hidden=("redact",)), report, found)
+
+    def read_text(self, image, report, found=None):
+        """F-70, F-74: recognise the text of `image` in the background; ocr_done copies it, or
+        hands the word table to `found` instead (F-83).
         `report` gets the one message for the user: the result, or why there is none."""
         if self.tesseract is None or self.ocr is not None:
             report("Text recognition is not available, details in the log" if self.tesseract is None
@@ -1598,14 +1683,17 @@ class Editor(QtWidgets.QMainWindow):
             report("Could not recognise the text: the temporary image could not be written")
             return
         proc = QtCore.QProcess(self)
-        self.ocr = (proc, name, report)
+        self.ocr = (proc, name, report, found)
         proc.finished.connect(lambda: self.ocr_done(proc))
         proc.errorOccurred.connect(lambda err: err == QtCore.QProcess.ProcessError.FailedToStart and self.ocr_done(
             proc, f"Could not start the text recognition: {proc.errorString()}"))
         QtCore.QTimer.singleShot(OCR_TIMEOUT, proc, lambda: self.ocr_done(
             proc, f"Text recognition took longer than {OCR_TIMEOUT // 1000} seconds and was aborted"))
         self.ocr_action.setEnabled(False)
+        self.suggest_action.setEnabled(False)
         exe, args = ocr.command(name, name + ".txt")
+        if found is not None:
+            args = [*args, "words"]
         proc.setWorkingDirectory(str(Path(ocr.__file__).resolve().parent.parent))  # from source: -m screenshot
         log.info("editor: text recognition started: %s %s", exe, " ".join(args))
         proc.start(exe, args)
@@ -1614,7 +1702,7 @@ class Editor(QtWidgets.QMainWindow):
         """F-70: the recognition `proc` ended, or is aborted with the message `failure`."""
         if self.ocr is None or self.ocr[0] is not proc:
             return  # already handled: a killed process reports its end as well
-        (_, name, report), self.ocr = self.ocr, None
+        (_, name, report, found), self.ocr = self.ocr, None
         if failure and proc.state() != QtCore.QProcess.ProcessState.NotRunning:
             proc.kill()
             proc.waitForFinished(2000)  # Windows cannot delete the files while the process has them open
@@ -1632,6 +1720,7 @@ class Editor(QtWidgets.QMainWindow):
                 log.exception("editor: could not delete %s", path)
         proc.deleteLater()
         self.ocr_action.setEnabled(True)
+        self.suggest_action.setEnabled(True)
         err = bytes(proc.readAllStandardError()).decode("utf-8", "replace")
         if failure is None and (proc.exitStatus() != QtCore.QProcess.ExitStatus.NormalExit or proc.exitCode()
                                 or not result_found):  # recognise() always writes its result file
@@ -1644,6 +1733,9 @@ class Editor(QtWidgets.QMainWindow):
         if failure:
             log.error("editor: %s", failure)
             report(failure)
+            return
+        if found is not None:
+            found(out)
             return
         text = ocr_text(out)
         if not text:
