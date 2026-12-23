@@ -58,8 +58,11 @@ class FakeDisplay:
     def screen(self):
         return SimpleNamespace(root=self)
 
-    def keysym_to_keycode(self, keysym):
-        return {XK.string_to_keysym("r"): 27, 0x21: 10, XK.string_to_keysym("1"): 10,XK.string_to_keysym("f"): 41}.get(keysym, 0)
+    def keysym_to_keycodes(self, keysym):
+        """(keycode, index) by index, as Xlib does; index 1 is the sign with Shift. German keyboard:
+        '(' is Shift+8 (17), but also a key of its own (187) that the keyboard does not have."""
+        return iter({XK.string_to_keysym("r"): [(27, 0)], XK.string_to_keysym("f"): [(41, 0)],
+                     XK.string_to_keysym("1"): [(10, 0)], 0x21: [(10, 1)], 0x28: [(187, 0), (17, 1)]}.get(keysym, []))
 
     def grab_key(self, keycode, mods, _owner, _pm, _km, onerror=None):
         if (keycode, mods) in self.taken:
@@ -119,6 +122,11 @@ def test_taken_combination_is_reported_and_released(qapp, fake):
 def test_two_names_of_one_key_are_reported(qapp, fake):
     hk = X11Hotkeys({"region": "Ctrl+Shift+1", "steps": "Ctrl+Shift+!"}, {"Ctrl+Shift+!": 0x21})
     assert hk.errors == ["Ctrl+Shift+! (steps) is the same key as for region"]
+
+
+def test_a_sign_with_shift_grabs_the_pressed_key(qapp, fake):
+    hk = X11Hotkeys({"region": "Ctrl+Shift+(", "steps": "Ctrl+Shift+R"}, {"Ctrl+Shift+(": 0x28})
+    assert hk.errors == [] and {code for code, _ in hk._d.grabs} == {17, 27}
 
 
 def test_invalid_and_unmapped_keys_are_reported(qapp, fake):

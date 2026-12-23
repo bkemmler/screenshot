@@ -144,3 +144,31 @@ def test_windows_records_print_on_release(edit, qapp, monkeypatch):
     monkeypatch.setattr(hotkeyedit.sys, "platform", "win32")
     qapp.sendEvent(edit, key_event(Key.Key_Print, kind=release))
     assert edit.spec == "Print" and not edit.recording
+
+
+@pytest.mark.parametrize("pause, text", [(0.1, "Ctrl+Shift+Print"), (2, "Print")])
+def test_windows_print_keeps_modifiers_released_just_before(edit, qapp, monkeypatch, pause, text):
+    release = QtCore.QEvent.Type.KeyRelease
+    now = [100.0]
+    monkeypatch.setattr(hotkeyedit.sys, "platform", "win32")
+    monkeypatch.setattr(hotkeyedit.time, "monotonic", lambda: now[0])
+    click(edit)
+    qapp.sendEvent(edit, key_event(Key.Key_Control))
+    qapp.sendEvent(edit, key_event(Key.Key_Shift, CTRL))
+    qapp.sendEvent(edit, key_event(Key.Key_Control, SHIFT, kind=release))
+    qapp.sendEvent(edit, key_event(Key.Key_Shift, kind=release))
+    now[0] += pause
+    qapp.sendEvent(edit, key_event(Key.Key_Print, kind=release))
+    assert edit.spec == text
+
+
+def test_leaving_the_field_hides_the_hint_and_moves_nothing(edit, qapp):
+    below = QtWidgets.QPushButton("Save")
+    edit.window().layout().addWidget(below)
+    click(edit)
+    qapp.sendEvent(edit, key_event(Key.Key_S))
+    qapp.processEvents()
+    place = below.geometry()
+    qapp.sendEvent(edit, QtGui.QFocusEvent(QtCore.QEvent.Type.FocusOut, Qt.FocusReason.MouseFocusReason))
+    qapp.processEvents()
+    assert not edit.hint.isVisible() and below.geometry() == place  # a click on it still hits

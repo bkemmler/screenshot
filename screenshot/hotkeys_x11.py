@@ -59,7 +59,11 @@ class Hotkeys(QtCore.QObject):
             except ValueError as e:
                 self.errors.append(f"{mode}: '{text}' is not a valid shortcut ({e})")
                 continue
-            keycode = self._d.keysym_to_keycode(keysym)
+            # '(' is Shift+8, but also an unshifted key of its own that keyboards lack: prefer the key that
+            # gives the sign with the Shift state of the hotkey (even index: without Shift, odd: with it)
+            found = list(self._d.keysym_to_keycodes(keysym))
+            shift = bool(mask & X.ShiftMask)
+            keycode = next((code for code, index in found if index % 2 == shift), found[0][0] if found else 0)
             if not keycode:
                 self.errors.append(f"{mode}: the key in '{text}' is not on this keyboard")
                 continue

@@ -720,6 +720,7 @@ class App(QtCore.QObject):
         log.info("capture folder %s", self.out)
 
         self.hotkeys = None
+        self.warned = []  # hotkey errors the user has seen, not repeated each time the settings close
         self.resume()
 
     def resume(self):
@@ -728,6 +729,9 @@ class App(QtCore.QObject):
         if self.hotkeys is not None:
             return
         errors = self.reserve(self.settings["hotkeys"], self.settings["hotkey_codes"])
+        known, self.warned = self.warned, errors
+        if errors == known:
+            return
         if self.hotkeys is None:
             self.warn(errors[0])
         elif errors:
@@ -779,6 +783,7 @@ class App(QtCore.QObject):
                           + ", ".join(f"{LABELS[m]} {old[m]}" for m in LABELS) + "."
                           + ("\n\nThese could not be reserved again either:\n" + "\n".join(again) if again else ""))
         else:
+            self.warned = []
             self.settings["hotkeys"], self.settings["hotkey_codes"] = dict(keys), dict(codes)
             log.info("hotkeys in use: %s, recorded key codes %s", keys, codes)
         self.update_menu()
@@ -1239,8 +1244,8 @@ class SettingsDialog(QtWidgets.QDialog):
         if errors:
             self.app.release()  # F-82: Save has reserved the hotkeys; the dialog stays open, so pause them again
             log.warning("settings dialog: %s", " | ".join(errors))
-            self.box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "screenshot", "\n\n".join(errors),
-                                             parent=self)
+            self.box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "screenshot", "\n\n".join(
+                [*errors, "All shortcuts stay paused until the settings window is closed."]), parent=self)
             self.box.show()  # non-modal; the dialog stays open for a correction
             return
         super().accept()

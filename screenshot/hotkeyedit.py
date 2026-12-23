@@ -5,8 +5,9 @@ for PySide6 and the native hotkeys of this program.
 """
 import ctypes
 import sys
+import time
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from .core import log
 
@@ -17,6 +18,11 @@ MODIFIER_KEYS = {Key.Key_Control, Key.Key_Shift, Key.Key_Alt, Key.Key_Meta, Key.
                  Key.Key_Super_R, Key.Key_CapsLock, Key.Key_NumLock}
 PRINT_KEYS = {Key.Key_Print, Key.Key_SysReq}  # X11 reports Alt+Print as SysReq
 MOD5 = 0x80  # X11 modifier bit of AltGr
+MODIFIER_FLAGS = {Key.Key_Control: Mod.ControlModifier, Key.Key_Shift: Mod.ShiftModifier,
+                  Key.Key_Alt: Mod.AltModifier, Key.Key_Meta: Mod.MetaModifier}
+# shortcut: Windows does not say when Print goes down, so a modifier let go up to this long before Print
+# still counts; ask for Print with a keyboard hook if that guesses wrong in practice
+LET_GO_S = 0.5
 
 
 def windows_character(vk):
@@ -68,6 +74,7 @@ class HotkeyEdit(QtWidgets.QLineEdit):
         super().__init__(spec)
         self.spec, self.code, self.check = spec, code, check
         self.recording = False
+        self.held, self.let_go = Mod.NoModifier, 0.0  # modifiers last held, time one of them was released
         self.setReadOnly(True)
         self.setPlaceholderText("Press the keys, Esc cancels")
         self.setToolTip("Click and press the keys")
@@ -84,12 +91,19 @@ class HotkeyEdit(QtWidgets.QLineEdit):
     def codes(self):
         return {} if self.code is None else {self.spec: self.code}
 
+    def keep_hint_space(self, keep):
+        policy = self.hint.sizePolicy()
+        policy.setRetainSizeWhenHidden(keep)
+        self.hint.setSizePolicy(policy)
+
     def show_hint(self, text):
+        self.keep_hint_space(False)
         self.hint.setText(text)
         self.hint.setVisible(bool(text))
 
     def start(self):
         self.recording = True
+        self.held, self.let_go = Mod.NoModifier, 0.0
         self.show_hint("")
         self.clear()
 
@@ -123,6 +137,9 @@ class HotkeyEdit(QtWidgets.QLineEdit):
     def focusOutEvent(self, event):
         if self.recording:
             self.stop()
+            if not self.hint.isHidden():
+                self.keep_hint_space(True)  # else the button being clicked moves away under the pointer
+                self.hint.hide()
         super().focusOutEvent(event)
 
     def event(self, event):
@@ -137,6 +154,8 @@ class HotkeyEdit(QtWidgets.QLineEdit):
             super().keyPressEvent(event)
             return
         event.accept()
+        if event.key() in MODIFIER_FLAGS:
+            self.held, self.let_go = event.modifiers() | MODIFIER_FLAGS[event.key()], 0.0
         if event.isAutoRepeat() or event.key() in MODIFIER_KEYS:
             return
         if escape:
@@ -148,6 +167,12 @@ class HotkeyEdit(QtWidgets.QLineEdit):
     def keyReleaseEvent(self, event):
         # Windows sends no press for the Print key, only the release
         if self.recording and sys.platform == "win32" and event.key() in PRINT_KEYS:
-            self.record(event)
+            mods = event.modifiers()
+            if time.monotonic() - self.let_go < LET_GO_S:
+                mods |= self.held
+            self.record(QtGui.QKeyEvent(event.type(), event.key(), mods, event.nativeScanCode(),
+                                        event.nativeVirtualKey(), event.nativeModifiers()))
         else:
+            if event.key() in MODIFIER_FLAGS:
+                self.let_go = time.monotonic()
             super().keyReleaseEvent(event)

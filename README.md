@@ -1,7 +1,7 @@
 # screenshot
 
 Screen capture tool for Linux (X11), macOS and Windows: press a hotkey, capture, annotate,
-paste. It runs in the tray and needs no installation. **Version 1.12.0**
+paste. It runs in the tray and needs no installation. **Version 1.12.1**
 
 ![The editor with a frame, an arrow, a number, a text and a blurred column; the strip of recent captures below](docs/images/editor.png)
 
@@ -536,7 +536,9 @@ Which keys work as a shortcut:
 (use tray > Stop steps). Save applies the new ones, Cancel brings the old ones back. If a new
 combination is taken by another program, a message says which, **all previous shortcuts stay
 valid**, and the dialog stays open for a correction; the shortcuts work again once it is
-closed. The tray menu always shows the shortcuts in use.
+closed. The tray menu always shows the shortcuts in use. If only the autostart entry or writing
+`settings.json` fails, the message says so and the new values already apply: Cancel then does
+not bring the old ones back.
 
 Invalid values (relative folder, unknown key, the same shortcut twice) change nothing. The
 dialog writes only `capture_dir`, `hotkeys`, `hotkey_codes`, `delay` and `steps` into `settings.json` and keeps every

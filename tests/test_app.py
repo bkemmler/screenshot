@@ -1206,8 +1206,27 @@ def test_refused_hotkey_in_the_dialog_brings_the_old_ones_back(settings_app):
     d.accept()
     assert d.isVisible() and "Ctrl+Alt+Q (region) is already used by another program" in d.box.text()
     assert a.settings["hotkeys"] == old and ReservingHotkeys.active == {}  # still open: paused
+    assert "stay paused until the settings window is closed" in d.box.text()
     d.close()
     assert ReservingHotkeys.active == old
+
+
+def test_cancel_repeats_no_known_warning(settings_app, monkeypatch):
+    a = settings_app
+    warnings = []
+    monkeypatch.setattr(a, "warn", warnings.append)
+    ReservingHotkeys.taken = {"Ctrl+Alt+L"}  # taken by another program while the program runs
+    for _ in range(2):
+        a.open_settings()
+        a.dialog.reject()
+    assert len(warnings) == 1 and "Ctrl+Alt+L (scroll)" in warnings[0]
+    ReservingHotkeys.taken = set()
+    a.open_settings()
+    a.dialog.accept()  # free again and saved
+    ReservingHotkeys.taken = {"Ctrl+Alt+L"}
+    a.open_settings()
+    a.dialog.reject()
+    assert len(warnings) == 2
 
 
 def test_dialog_refuses_the_same_hotkey_twice(settings_app):
