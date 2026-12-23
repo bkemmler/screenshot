@@ -50,6 +50,12 @@ def test_parse_recorded_signs():
 class FakeDisplay:
     """Stands in for Xlib.display.Display; `taken` holds grabs of 'another program'."""
     taken = set()
+    keymap = {XK.string_to_keysym("r"): [(27, 0)], XK.string_to_keysym("f"): [(41, 0)],
+              XK.string_to_keysym("1"): [(10, 0)], 0x21: [(10, 1)], 0x28: [(187, 0), (17, 1)]}
+    state = 0  # modifiers and active layout
+
+    def query_pointer(self):
+        return SimpleNamespace(mask=self.state)
 
     def __init__(self):
         self.r, self.w = os.pipe()
@@ -61,8 +67,7 @@ class FakeDisplay:
     def keysym_to_keycodes(self, keysym):
         """(keycode, index) by index, as Xlib does; index 1 is the sign with Shift. German keyboard:
         '(' is Shift+8 (17), but also a key of its own (187) that the keyboard does not have."""
-        return iter({XK.string_to_keysym("r"): [(27, 0)], XK.string_to_keysym("f"): [(41, 0)],
-                     XK.string_to_keysym("1"): [(10, 0)], 0x21: [(10, 1)], 0x28: [(187, 0), (17, 1)]}.get(keysym, []))
+        return iter(self.keymap.get(keysym, []))
 
     def grab_key(self, keycode, mods, _owner, _pm, _km, onerror=None):
         if (keycode, mods) in self.taken:
@@ -127,6 +132,16 @@ def test_two_names_of_one_key_are_reported(qapp, fake):
 def test_a_sign_with_shift_grabs_the_pressed_key(qapp, fake):
     hk = X11Hotkeys({"region": "Ctrl+Shift+(", "steps": "Ctrl+Shift+R"}, {"Ctrl+Shift+(": 0x28})
     assert hk.errors == [] and {code for code, _ in hk._d.grabs} == {17, 27}
+
+
+@pytest.mark.parametrize("state, expected", [(0, {18, 52}), (1 << 13 | X.Mod2Mask, {17, 29})])
+def test_the_active_of_two_layouts_decides(qapp, fake, monkeypatch, state, expected):
+    """Layouts us,de: '(' is Shift+9 (18) or Shift+8 (17), Z is key 52 or 29."""
+    monkeypatch.setattr(FakeDisplay, "keymap", {0x28: [(187, 0), (18, 1), (187, 2), (17, 3)],
+                                                XK.string_to_keysym("z"): [(52, 0), (29, 2)]})
+    monkeypatch.setattr(FakeDisplay, "state", state)
+    hk = X11Hotkeys({"region": "Ctrl+Shift+(", "steps": "Ctrl+Alt+Z"}, {"Ctrl+Shift+(": 0x28})
+    assert hk.errors == [] and {code for code, _ in hk._d.grabs} == expected
 
 
 def test_invalid_and_unmapped_keys_are_reported(qapp, fake):

@@ -53,6 +53,11 @@ class Hotkeys(QtCore.QObject):
         self._armed = None  # (keycode, mode) between key press and release
         self._d = display.Display()  # own connection: Qt's xcb connection is not reachable from Python
         root = self._d.screen().root
+        # active keyboard layout (bits 13 and 14 of the state): the keymap has the first one at index 0/1, the second at 2/3
+        # shortcut: layouts 3 and 4 count as the first, and a later switch of the layout moves no hotkey;
+        # store the key code of the recording if that bothers in practice
+        group = root.query_pointer().mask >> 13 & 3
+        first = 2 if group == 1 else 0
         for mode, text in hotkeys.items():
             try:
                 mask, keysym = parse(text, codes)
@@ -60,10 +65,11 @@ class Hotkeys(QtCore.QObject):
                 self.errors.append(f"{mode}: '{text}' is not a valid shortcut ({e})")
                 continue
             # '(' is Shift+8, but also an unshifted key of its own that keyboards lack: prefer the key that
-            # gives the sign with the Shift state of the hotkey (even index: without Shift, odd: with it)
-            found = list(self._d.keysym_to_keycodes(keysym))
+            # gives the sign in the active layout and with the Shift state of the hotkey (even index: without
+            # Shift, odd: with it); min() keeps the order of Xlib, lowest index first, between equal ones
             shift = bool(mask & X.ShiftMask)
-            keycode = next((code for code, index in found if index % 2 == shift), found[0][0] if found else 0)
+            keycode, _ = min(self._d.keysym_to_keycodes(keysym), default=(0, 0),
+                             key=lambda k: (k[1] - k[1] % 2 != first, k[1] % 2 != shift))
             if not keycode:
                 self.errors.append(f"{mode}: the key in '{text}' is not on this keyboard")
                 continue

@@ -1118,7 +1118,7 @@ def test_taken_shortcut_restores_the_previous_ones(settings_app, tmp_path):
     ReservingHotkeys.taken = {"Ctrl+Shift+3"}
     errors = apply(a, tmp_path)
     assert "Ctrl+Shift+3 (fullscreen) is already used by another program" in errors
-    assert "previous shortcuts stay in use: Region Ctrl+Alt+R" in errors[-1]
+    assert "previous shortcuts are kept: Region Ctrl+Alt+R" in errors[-1]
     assert ReservingHotkeys.active == old and a.settings["hotkeys"] == old
     assert a.actions["fullscreen"].text() == "Fullscreen\tCtrl+Alt+F"
     data = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
@@ -1206,9 +1206,40 @@ def test_refused_hotkey_in_the_dialog_brings_the_old_ones_back(settings_app):
     d.accept()
     assert d.isVisible() and "Ctrl+Alt+Q (region) is already used by another program" in d.box.text()
     assert a.settings["hotkeys"] == old and ReservingHotkeys.active == {}  # still open: paused
-    assert "stay paused until the settings window is closed" in d.box.text()
+    assert "stay paused until the settings window is closed" in d.box.text() and "in use" not in d.box.text()
     d.close()
     assert ReservingHotkeys.active == old
+
+
+def test_a_taken_unchanged_shortcut_does_not_stop_save(settings_app, tmp_path, monkeypatch):
+    a = settings_app
+    warnings = []
+    monkeypatch.setattr(a, "warn", warnings.append)
+    ReservingHotkeys.taken = {"Ctrl+Alt+L"}  # scroll, taken by another program while the program runs
+    a.open_settings()
+    a.dialog.delay.setValue(9)
+    record(a.dialog, "region", "Q")
+    a.dialog.accept()
+    assert not a.dialog.isVisible() and len(warnings) == 1 and "Ctrl+Alt+L (scroll)" in warnings[0]
+    stored = load_settings(tmp_path / "settings.json")
+    assert stored["delay"] == 9 and stored["hotkeys"]["region"] == "Ctrl+Alt+Q"
+    assert ReservingHotkeys.active == {m: t for m, t in stored["hotkeys"].items() if m != "scroll"}
+    a.open_settings()
+    a.dialog.accept()
+    assert not a.dialog.isVisible() and len(warnings) == 1  # known by now
+
+
+def test_cancel_does_not_repeat_the_conflicts_of_a_failed_save(settings_app, monkeypatch):
+    a = settings_app
+    warnings = []
+    monkeypatch.setattr(a, "warn", warnings.append)
+    ReservingHotkeys.taken = {"Ctrl+Alt+L", "Ctrl+Alt+Q"}
+    a.open_settings()
+    record(a.dialog, "region", "Q")
+    a.dialog.accept()
+    assert a.dialog.isVisible() and "not be reserved again either:\nCtrl+Alt+L (scroll)" in a.dialog.box.text()
+    a.dialog.reject()
+    assert warnings == []
 
 
 def test_cancel_repeats_no_known_warning(settings_app, monkeypatch):
@@ -1245,6 +1276,8 @@ def test_dialog_refuses_the_same_hotkey_twice(settings_app):
     a.dialog.keys["window"].reset.click()  # its default is taken now
     assert a.dialog.keys["window"].spec == "Ctrl+Alt+Q"
     assert "already the shortcut of Region" in a.dialog.keys["window"].hint.text()
+    record(a.dialog, "region", "J")
+    assert not a.dialog.keys["window"].hint.isVisible()  # outdated
     a.dialog.close()
 
 

@@ -769,23 +769,32 @@ class App(QtCore.QObject):
             self.hotkeys = None
 
     def set_hotkeys(self, keys, codes):
-        """F-41: release the reserved shortcuts and reserve `keys` instead. If one of them fails,
+        """F-41: release the reserved shortcuts and reserve `keys` instead. If a changed one fails,
         the previous ones are reserved again, so no mode silently loses its working shortcut.
-        Returns user-readable errors; empty if `keys` are in use now."""
+        An unchanged one that another program holds does not stop the others.
+        Returns user-readable errors; empty if `keys` apply now."""
         old = self.settings["hotkeys"]
         self.release()
         errors = self.reserve(keys, codes)
+        again = []
         if errors:
             self.release()
             again = self.reserve(old, self.settings["hotkey_codes"])
+        if set(errors) <= set(again):  # none, or the previous shortcuts have the same ones
+            self.settings["hotkeys"], self.settings["hotkey_codes"] = dict(keys), dict(codes)
+            if errors:
+                self.release()
+                self.resume()  # reserves the new ones and warns, unless the user knows these errors
+            else:
+                self.warned = []
+            log.info("hotkeys in use: %s, recorded key codes %s", keys, codes)
+            errors = []
+        else:
+            self.warned = again  # shown below
             log.warning("hotkeys %s refused, back to %s", keys, old)
-            errors.append("The previous shortcuts stay in use: "
+            errors.append("The previous shortcuts are kept: "
                           + ", ".join(f"{LABELS[m]} {old[m]}" for m in LABELS) + "."
                           + ("\n\nThese could not be reserved again either:\n" + "\n".join(again) if again else ""))
-        else:
-            self.warned = []
-            self.settings["hotkeys"], self.settings["hotkey_codes"] = dict(keys), dict(codes)
-            log.info("hotkeys in use: %s, recorded key codes %s", keys, codes)
         self.update_menu()
         return errors
 
@@ -1154,6 +1163,7 @@ class SettingsDialog(QtWidgets.QDialog):
             edit = self.keys[mode] = HotkeyEdit(f"{label} shortcut", text, s["hotkey_codes"].get(text),
                                                 default_settings()["hotkeys"][mode],
                                                 lambda text, code, m=mode: self.refusal(m, text, code))
+            edit.accepted.connect(self.clear_hints)
             row = QtWidgets.QGridLayout()
             row.addWidget(edit, 0, 0)
             row.addWidget(edit.reset, 0, 1)
@@ -1217,6 +1227,11 @@ class SettingsDialog(QtWidgets.QDialog):
                                                             str(Path(self.folder.text()).expanduser()))
         if folder:
             self.folder.setText(folder)
+
+    def clear_hints(self):
+        """A shortcut has changed, so 'already the shortcut of ...' below another field may be outdated."""
+        for edit in self.keys.values():
+            edit.show_hint("")
 
     def refusal(self, mode, text, code):
         """F-82: why `text` cannot be the shortcut of `mode`, or '' if it can."""

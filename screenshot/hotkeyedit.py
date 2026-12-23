@@ -69,6 +69,7 @@ class HotkeyEdit(QtWidgets.QLineEdit):
     usable combination ends it. `code` is the native key code of a recorded hotkey, else None.
     `check(text, code)` returns a reason to refuse a combination, or ''. The owner places the
     label `hint` and the button `reset`."""
+    accepted = QtCore.Signal()  # `spec` has a new combination
 
     def __init__(self, name, spec, code, default, check):
         super().__init__(spec)
@@ -119,6 +120,7 @@ class HotkeyEdit(QtWidgets.QLineEdit):
             return  # a running recording goes on
         self.spec, self.code = text, code
         self.stop()
+        self.accepted.emit()
 
     def record(self, event):
         text, problem = hotkey_from_event(event)
