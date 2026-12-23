@@ -1,7 +1,7 @@
 [project]
 name = "screenshot"
 version = "0"  # placeholder required by uv; the app version lives in the file VERSION (F-53)
-description = "Snagit-like capture tool for Linux/X11, macOS and Windows"
+description = "Screen capture tool for Linux/X11, macOS and Windows"
 license = "GPL-3.0-or-later"  # O-8: the bundled jbigkit (GPL-2.0-or-later) requires a GPL-compatible licence
 requires-python = ">=3.11"
 dependencies = [

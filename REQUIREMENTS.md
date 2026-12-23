@@ -19,7 +19,7 @@ section 7, not per requirement: until M2 is approved, *approved* means "accepted
 
 ## 1. Goal
 
-`screenshot` is a capture tool modelled on Snagit with a reduced scope, for the client and
+`screenshot` is a screen capture tool with an editor and a step recorder, for the client and
 the client's colleagues. Building it ourselves is necessary because no existing tool offers a
 step recorder, and none combines scrolling capture, video and an editor on Linux and macOS.
 

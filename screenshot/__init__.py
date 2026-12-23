@@ -1,4 +1,4 @@
-"""screenshot - Snagit-like capture tool."""
+"""screenshot - screen capture tool."""
 from pathlib import Path
 
 # source: <project>/VERSION; frozen: screenshot.spec bundles it next to the package (sys._MEIPASS)

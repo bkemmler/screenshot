@@ -1,6 +1,6 @@
 # screenshot
 
-Snagit-like capture tool for Linux (X11), macOS and Windows: press a hotkey, capture, annotate,
+Screen capture tool for Linux (X11), macOS and Windows: press a hotkey, capture, annotate,
 paste. It runs in the tray and needs no installation. **Version 1.11.1**
 
 ![The editor with a frame, an arrow, a number, a text and a blurred column; the strip of recent captures below](docs/images/editor.png)
