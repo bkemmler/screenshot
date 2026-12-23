@@ -222,6 +222,27 @@ def test_steps_record_on_the_screen_of_the_selection(qapp, tmp_path, monkeypatch
     a.editor.hide()
 
 
+@pytest.mark.parametrize("system", ["darwin", "linux"])
+def test_a_region_is_grabbed_from_its_own_screen(qapp, monkeypatch, system):
+    """macOS: Qt takes the rect of grabWindow(0, ...) as global, so a region on the second screen
+    showed the first one (client test of Steps on a Mac)."""
+    class Second(FakeScreen):
+        def grabWindow(self, _, x=None, y=0, w=100, h=80):
+            wrong = system == "darwin" and x is not None and x < self.x
+            pixmap = QtGui.QPixmap(w, h)
+            pixmap.fill(QtGui.QColor("blue") if wrong else self.color)
+            if x is None:  # the whole screen, with one marked pixel
+                p = QtGui.QPainter(pixmap)
+                p.fillRect(10, 20, 1, 1, QtGui.QColor("red"))
+                p.end()
+            return pixmap
+    monkeypatch.setattr(app_module.sys, "platform", system)
+    image = app_module.grab_region(Second(100, QtGui.QColor("green")), QtCore.QRect(10, 20, 50, 30)).toImage()
+    assert image.size() == QtCore.QSize(50, 30) and image.pixelColor(40, 20) == QtGui.QColor("green")
+    if system == "darwin":
+        assert image.pixelColor(0, 0) == QtGui.QColor("red")  # cut at the right place
+
+
 def test_second_hotkey_while_selecting_is_ignored(qapp, tmp_path, monkeypatch):
     a = make_app(tmp_path, monkeypatch)
     a.capture("region")

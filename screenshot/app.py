@@ -103,6 +103,13 @@ def grab(screen):
     return shot
 
 
+def grab_region(screen, sel):
+    """Live image of the logical rect `sel` on `screen` (F-10, F-73)."""
+    if sys.platform == "darwin":  # Qt takes a rect there as global, not relative to `screen`: wrong screen
+        return crop(screen.grabWindow(0), sel)
+    return screen.grabWindow(0, *sel.getRect())  # only the region: fast (F-13, O-6)
+
+
 def take_keyboard(overlay):
     overlay.grabKeyboard()  # X11: bypass-WM windows get no focus, Esc needs the grab
     if sys.platform != "linux":  # elsewhere the grab is Qt-internal: the window must be active for Esc
@@ -465,7 +472,7 @@ class StepsRecorder(QtCore.QObject):
             self.clicked.emit(x, y, time.monotonic())
 
     def grab(self):
-        return self.screen.grabWindow(0, *self.sel.getRect())  # only the region: fast (F-13, O-6)
+        return grab_region(self.screen, self.sel)
 
     def on_click(self, x, y, t):
         if self.listener is None:
@@ -585,7 +592,7 @@ class ScrollRecorder(QtCore.QObject):
             self.esc.emit()
 
     def grab(self):
-        return self.screen.grabWindow(0, *self.sel.getRect())  # only the region, no pointer
+        return grab_region(self.screen, self.sel)  # without the pointer
 
     def stop(self, reason):
         """Stop at the next step; what was joined so far is kept."""
