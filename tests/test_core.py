@@ -10,7 +10,7 @@ from PySide6 import QtCore, QtGui
 from screenshot import VERSION
 from screenshot.core import (MARK, PALETTE, RING, control_pos, crop, default_settings, draw_mark, load_settings,
                              logical_rect, make_steps_dir, remove_steps_dir, save_png, save_settings, save_step,
-                             store_editor_settings, update_settings, window_at)
+                             split_hotkey, store_editor_settings, update_settings, window_at)
 
 NOW = datetime(2026, 12, 18, 13, 5, 9)
 QRect, QPoint = QtCore.QRect, QtCore.QPoint
@@ -313,8 +313,24 @@ def test_settings_roundtrip_utf8(qapp, tmp_path):
     s = default_settings()
     s["capture_dir"] = "/tmp/Bilder/Größe"
     s["hotkeys"]["region"] = "Ctrl+Shift+4"
+    s["hotkey_codes"] = {"Ctrl+Shift+4": 21}
     save_settings(path, s)
     assert load_settings(path) == s
+
+
+def test_settings_hotkey_codes(qapp, tmp_path, caplog):
+    """F-82: a damaged entry is logged and ignored, new codes replace the old ones."""
+    path = tmp_path / "settings.json"
+    for bad in ([], {"Ctrl+A": "0"}, {"Ctrl+A": True}, {"Ctrl+A": -1}, {"Ctrl+A": 2**32}):
+        caplog.clear()
+        path.write_text(json.dumps({"hotkey_codes": bad}), encoding="utf-8")
+        assert load_settings(path)["hotkey_codes"] == {} and "hotkey_codes" in caplog.text
+
+
+def test_split_hotkey():
+    assert split_hotkey("Ctrl + Alt+S") == (["Ctrl", "Alt"], "S")
+    assert split_hotkey("Ctrl++") == (["Ctrl"], "+")
+    assert split_hotkey("F1") == ([], "F1")
 
 
 def test_settings_broken_file_gives_defaults_and_is_kept(qapp, tmp_path, caplog):

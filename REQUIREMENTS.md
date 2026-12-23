@@ -1,6 +1,6 @@
 # Requirements specification `screenshot`
 
-As of 2026-12-22, document version 12 (F-81 added and implemented, it changes F-72; version 11: F-80 added and implemented, it replaces F-34; version 10: F-79 added and implemented; version 9: F-74 to F-78 added, implemented and accepted on Linux; version 8: F-18, F-29, F-45 added to M5 after a third alignment; version 7: M5 implemented; M3 and M4 accepted on Linux; version 4: F-05 refined after a second alignment: F-05, F-06, F-17,
+As of 2026-12-23, document version 13 (F-82 added and implemented, it extends F-41; version 12: F-81 added and implemented, it changes F-72; version 11: F-80 added and implemented, it replaces F-34; version 10: F-79 added and implemented; version 9: F-74 to F-78 added, implemented and accepted on Linux; version 8: F-18, F-29, F-45 added to M5 after a third alignment; version 7: M5 implemented; M3 and M4 accepted on Linux; version 4: F-05 refined after a second alignment: F-05, F-06, F-17,
 F-25, F-27, F-28, F-32, F-36).
 Basis: the alignment of 2026-12-18 (questions Q1 to Q40), the alignment on F-05 of the same
 day (questions Q1 to Q17) and the [feasibility report](Machbarkeit.md) (German).
@@ -185,6 +185,12 @@ Agreed with the client on 2026-12-22 for version 1.11:
 |---|---|---|---|
 | F-81 | **Delete the image shown:** the toolbar button "Delete" and the key `Delete` in the image remove the selected annotations; with nothing selected they move the image shown to the system trash, with its `…_edited.png` and `…_edited.json`, without asking, and the next one is shown. Of a Steps recording only the image shown goes, the others keep their numbers; with its last image the whole folder goes. `Backspace` in the image only deletes annotations. In the strip nothing changes (F-72). Unsaved annotations of the deleted image are dropped. | ✅ Windows and, for the trash button, macOS (approved by the client on 2026-12-23); 🔧 Linux | added 2026-12-22 (Claude Opus 5.6); changes F-35 and F-72; decisions under "M6: state and deviations" |
 
+Agreed with the client on 2026-12-23 for version 1.12:
+
+| No. | Requirement | Status | Note |
+|---|---|---|---|
+| F-82 | **Record shortcuts by pressing the keys:** in the settings dialog a click into a shortcut field (or `Tab`) starts the recording; the first complete combination counts, `Esc` cancels. Readable display (`Ctrl+Alt+S`), a button "Reset to default" per field. Letters, digits and signs only with Ctrl, Alt or Cmd/Win/Super (Shift alone is not enough); `F1` to `F12` and the Print key also alone or with Shift; no Print key on macOS. Refused with a hint below the field: Ctrl/Cmd+C, X, V, on Linux also Ctrl+Shift+C and V, and a shortcut another field already has. All shortcuts pause while the dialog is open, also the one that stops Steps (tray menu instead); Save applies the new ones, Cancel starts the old ones again. If a new one cannot be registered, the old ones apply again and a message appears. The dialog can be open only once. Stored shortcuts stay valid, also hand-written ones such as `Ctrl+Space`. The system's key code is stored in addition to the text. macOS: the event handler is installed only once. | 🔧 Linux, macOS and Windows | added 2026-12-23 (1.12.0, Claude Opus 5.6); extends F-41 and F-51; decisions under "M6: state and deviations" |
+
 ### 3.12 README pictures
 
 | No. | Requirement | Status | Note |
@@ -367,14 +373,14 @@ test is repeated in the acceptance test of M5.
 
 | Requirement | Deviation | Resolved in |
 |---|---|---|
-| F-41 | Shortcuts are typed as text (`Ctrl+Alt+R`), not recorded by pressing the keys: a combination screenshot has reserved never reaches a recording field, and on macOS Qt names Cmd "Ctrl". | stays, unless it bothers |
+| F-41 | Shortcuts are typed as text (`Ctrl+Alt+R`), not recorded by pressing the keys: a combination screenshot has reserved never reaches a recording field, and on macOS Qt names Cmd "Ctrl". | resolved by F-82 (version 1.12) |
 | F-41, F-42 | If one new shortcut cannot be reserved, all previous shortcuts are restored, not only the failing one. Between release and new reservation there is a short gap in which another program could take a combination. | stays |
 | F-44 | Autostart is not stored in the settings file; the entry itself (Linux `~/.config/autostart/screenshot.desktop`, Windows `HKCU\…\Run`, macOS LaunchAgent `one.mqc.screenshot`) is the only record. Run from source, the option is disabled. | stays |
 | F-44 | Linux AppImage: the entry points at the AppImage file (environment variable `APPIMAGE`), not at the program inside its temporary mount. | stays |
 | F-44 | The entry holds the path of the program. After moving the portable folder the dialog shows that the entry points elsewhere; saving repairs it. Disabling the entry in the system's own startup settings is not detected. | stays |
 | F-44 | macOS: the LaunchAgent takes effect at the next login and shows a "Background Items Added" notice; autostart is refused while the app runs from macOS's temporary copy (App Translocation). Whether the privacy permissions cover a start by the LaunchAgent is untested. | test on macOS |
 | F-51 | A broken settings file is never overwritten: the change applies until Quit, and a message asks to fix or delete the file. Keys the dialog does not know are kept. | stays |
-| F-51 | A capture triggered while the settings dialog is open shows the dialog in the image. | stays, unless it bothers |
+| F-51 | A capture triggered while the settings dialog is open shows the dialog in the image. Since F-82 only possible from the tray menu. | stays, unless it bothers |
 | F-14 | A running Steps recording keeps the mark settings it started with. | stays |
 | F-43 | The icon is drawn in code (blue square, white corners, red dot); there is no icon file. | stays, unless it bothers |
 | Log | Still no rotation; the README says how to delete the log. | open, if needed |
@@ -433,6 +439,7 @@ after a restart; zoom and keyboard are not logged.
 | F-80 | Version 1.10.0 (Claude Opus 5.6). A file of its own instead of data inside the PNG: a PNG passed on carries nothing hidden. The JSON holds coordinates, styles and the typed texts, no image content. The checksum also covers a PNG edited with an older version. An image opened with merged annotations gets no JSON on saving, because the new annotations alone would be drawn on the original without the older ones. No own release 1.9.0: F-79 and F-80 are tested together on macOS with 1.10.0. Accepted by the client on Windows on 2026-12-23. Not checked: Linux on a real screen, macOS. | client's test on Linux and macOS |
 | F-81 | Version 1.11.0 (Claude Opus 5.6). Reported by the client: the trash button and `Delete` did nothing in the image. The button always acts on the image shown, also while another entry is marked in the strip. A held key deletes only once; while a caption is edited or a shape is drawn, the image is never deleted. An unsaved capture has no file: only a status bar message. Known risk: a second `Delete` after deleting an annotation takes the image; it can be restored from the trash. Trash button accepted by the client on macOS on 2026-12-23 (after release 1.11.1); the key `Delete` was not mentioned. Accepted on Windows on 2026-12-23. Not checked: Linux on a real screen. | client's test on Linux |
 | F-10, F-73 | Fix in version 1.11.1 (Claude Opus 5.6). Reported by the client on 2026-12-23: on a Mac with several screens Steps always showed the same screen. Cause (Qt source): on macOS `grabWindow` takes a rectangle as global, not relative to the screen. Steps and Scroll now grab the whole screen there and cut the region out, which can take a little longer per image; the log shows the time. Linux and Windows are unchanged. Steps accepted by the client on macOS on 2026-12-23 (`979e1d7`). Not checked: Scroll on a real Mac. | client's test of Scroll on macOS with several screens |
+| F-82 | Version 1.12.0 (Claude Opus 5.6). Behaviour taken from the client's module `hotkey_recorder.py` (Clipboard), written anew for PySide6 and the native shortcuts, without `pynput`; the cases of its self-test are automatic tests here. The key code matters for signs and for Y/Z on a German Mac keyboard; on Linux the name of a letter stays decisive. Refused in addition: number pad, `AltGr` on Linux, space and special keys (`Home`, `Return`, …). Swapping two shortcuts needs a third one in between. After a failed Save the dialog stays open and the shortcuts stay paused until it closes. The dialog grows with its texts; before, the autostart text could be cut off. Known: on Windows `AltGr` counts as Ctrl+Alt, so the default `Ctrl+Alt+E` also fires on `€` on a German keyboard (README). Not checked: real key presses on all platforms, the key codes Qt delivers on macOS and Windows, the Print key on Windows. | client's test on Linux, macOS and Windows |
 
 ## 8. Open points and risks
 

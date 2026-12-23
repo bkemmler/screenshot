@@ -21,7 +21,8 @@ CARBON = "/System/Library/Frameworks/Carbon.framework/Carbon"
 MODIFIERS = {"cmd": 0x100, "command": 0x100, "super": 0x100, "meta": 0x100, "win": 0x100,
              "shift": 0x200, "alt": 0x800, "option": 0x800, "ctrl": 0x1000, "control": 0x1000}
 # shortcut: virtual key codes of the ANSI (US) layout, i.e. key positions; on a German
-# keyboard 'Y' means the key labelled Z. Translate via UCKeyTranslate if users trip over it.
+# keyboard a 'Y' written by hand means the key labelled Z. A recorded hotkey brings its own
+# code (F-82). Translate via UCKeyTranslate if users trip over it.
 KEYS = {
     "A": 0x00, "S": 0x01, "D": 0x02, "F": 0x03, "H": 0x04, "G": 0x05, "Z": 0x06, "X": 0x07,
     "C": 0x08, "V": 0x09, "B": 0x0B, "Q": 0x0C, "W": 0x0D, "E": 0x0E, "R": 0x0F, "Y": 0x10,
@@ -51,11 +52,25 @@ class EventTypeSpec(Structure):
 
 
 HANDLER = ctypes.CFUNCTYPE(c_int32, c_void_p, c_void_p, c_void_p)  # OSStatus (callRef, event, userData)
-_LEAKED = []  # handlers Carbon refused to remove
+_handler = None  # installed once and kept: Carbon calls it until exit
+_active = None   # the Hotkeys object the events go to
 
 
-def parse(text):
-    return parse_hotkey(text, MODIFIERS, KEYS)
+def parse(text, codes={}):
+    return parse_hotkey(text, MODIFIERS, KEYS, codes)
+
+
+def _install_handler(carbon, target):
+    """One event handler for the whole run; changing hotkeys only changes the registrations (F-82)."""
+    global _handler
+    if _handler is not None:
+        return
+    handler = HANDLER(lambda call, event, data:
+                      _active._on_event(call, event, data) if _active is not None else EVENT_NOT_HANDLED_ERR)
+    spec = EventTypeSpec(K_EVENT_CLASS_KEYBOARD, K_EVENT_HOTKEY_PRESSED)
+    if status := carbon.InstallEventHandler(target, handler, 1, byref(spec), None, None):
+        raise OSError(f"InstallEventHandler failed with OSStatus {status}")
+    _handler = handler
 
 
 def _load_carbon():
@@ -69,8 +84,8 @@ def _load_carbon():
     c.RegisterEventHotKey.argtypes = [c_uint32, c_uint32, EventHotKeyID, c_void_p, c_uint32, POINTER(c_void_p)]
     c.GetEventParameter.restype = c_int32
     c.GetEventParameter.argtypes = [c_void_p, c_uint32, c_uint32, c_void_p, c_ulong, c_void_p, c_void_p]
-    c.UnregisterEventHotKey.restype = c.RemoveEventHandler.restype = c_int32
-    c.UnregisterEventHotKey.argtypes = c.RemoveEventHandler.argtypes = [c_void_p]
+    c.UnregisterEventHotKey.restype = c_int32
+    c.UnregisterEventHotKey.argtypes = [c_void_p]
     return c
 
 
@@ -78,24 +93,21 @@ class Hotkeys(QtCore.QObject):
     """Registers the hotkeys and emits `triggered(mode)`. Same interface as hotkeys_x11.Hotkeys."""
     triggered = QtCore.Signal(str)
 
-    def __init__(self, hotkeys):
-        """`hotkeys`: {mode: 'Ctrl+Alt+R', ...}. Combinations that cannot be registered end up
-        as user-readable messages in `self.errors`; the others work."""
+    def __init__(self, hotkeys, codes={}):
+        """`hotkeys`: {mode: 'Ctrl+Alt+R', ...}, `codes`: {text: virtual key code} (F-82). Combinations
+        that cannot be registered end up as user-readable messages in `self.errors`; the others work."""
+        global _active
         super().__init__()
         self.errors = []
         self._modes = {}  # hotkey id -> mode
         self._refs = []   # EventHotKeyRefs, kept for the lifetime of the app
         self._carbon = c = _load_carbon()
         target = c.GetApplicationEventTarget()
-        self._handler = HANDLER(self._on_event)  # keep a reference: Carbon calls it until exit
-        spec = EventTypeSpec(K_EVENT_CLASS_KEYBOARD, K_EVENT_HOTKEY_PRESSED)
-        self._handler_ref = c_void_p()  # EventHandlerRef, for close()
-        status = c.InstallEventHandler(target, self._handler, 1, byref(spec), None, byref(self._handler_ref))
-        if status:
-            raise OSError(f"InstallEventHandler failed with OSStatus {status}")
+        _install_handler(c, target)
+        _active = self
         for hotkey_id, (mode, text) in enumerate(hotkeys.items(), 1):
             try:
-                mask, keycode = parse(text)
+                mask, keycode = parse(text, codes)
             except ValueError as e:
                 self.errors.append(f"{mode}: '{text}' is not a valid shortcut ({e})")
                 continue
@@ -115,14 +127,14 @@ class Hotkeys(QtCore.QObject):
                 log.info("hotkey %s -> %s", text, mode)
 
     def close(self):
-        """Release every registration and the event handler, e.g. before reserving changed shortcuts (F-41)."""
+        """Release every registration, e.g. before reserving changed shortcuts (F-41); the handler stays."""
+        global _active
         for ref in self._refs:
             if status := self._carbon.UnregisterEventHotKey(ref):
                 log.error("UnregisterEventHotKey failed with OSStatus %s", status)
         self._refs, self._modes = [], {}
-        if status := self._carbon.RemoveEventHandler(self._handler_ref):
-            log.error("RemoveEventHandler failed with OSStatus %s", status)
-            _LEAKED.append(self._handler)  # Carbon may still call it: never free it
+        if _active is self:
+            _active = None
 
     def _on_event(self, _call, event, _data):
         # exceptions in a ctypes callback bypass sys.excepthook, so log them here

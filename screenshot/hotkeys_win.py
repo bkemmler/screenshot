@@ -24,8 +24,8 @@ WM_HOTKEY = 0x0312
 ERROR_HOTKEY_ALREADY_REGISTERED = 1409
 
 
-def parse(text):
-    return parse_hotkey(text, MODIFIERS, KEYS)
+def parse(text, codes={}):
+    return parse_hotkey(text, MODIFIERS, KEYS, codes)
 
 
 def _register(hotkey_id, mask, vk):
@@ -60,15 +60,15 @@ class Hotkeys(QtCore.QObject):
     """Registers the hotkeys and emits `triggered(mode)`. Same interface as hotkeys_x11.Hotkeys."""
     triggered = QtCore.Signal(str)
 
-    def __init__(self, hotkeys):
-        """`hotkeys`: {mode: 'Ctrl+Alt+R', ...}. Combinations that cannot be registered end up
+    def __init__(self, hotkeys, codes={}):
+        """`hotkeys`: {mode: 'Ctrl+Alt+R', ...}, `codes`: {text: virtual-key code} (F-82). Combinations that cannot be registered end up
         as user-readable messages in `self.errors`; the others work."""
         super().__init__()
         self.errors = []
         self._modes = {}  # hotkey id -> mode
         for hotkey_id, (mode, text) in enumerate(hotkeys.items(), 1):
             try:
-                mask, vk = parse(text)
+                mask, vk = parse(text, codes)
             except ValueError as e:
                 self.errors.append(f"{mode}: '{text}' is not a valid shortcut ({e})")
                 continue

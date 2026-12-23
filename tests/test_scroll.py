@@ -140,7 +140,7 @@ class StubHotkeys(QtCore.QObject):
     triggered = QtCore.Signal(str)
     errors = []
 
-    def __init__(self, hotkeys):
+    def __init__(self, hotkeys, codes):
         super().__init__()
 
 

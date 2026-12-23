@@ -1,7 +1,7 @@
 # screenshot
 
 Screen capture tool for Linux (X11), macOS and Windows: press a hotkey, capture, annotate,
-paste. It runs in the tray and needs no installation. **Version 1.11.1**
+paste. It runs in the tray and needs no installation. **Version 1.12.0**
 
 ![The editor with a frame, an arrow, a number, a text and a blurred column; the strip of recent captures below](docs/images/editor.png)
 
@@ -186,6 +186,15 @@ Limits of the conflict check: on macOS only programs that reserve a combination
 exclusively are detected; a combination used by another program in shared mode, or by a
 macOS system shortcut, is not reported and then triggers both. Since macOS 15 a shortcut
 must contain `Ctrl` or `Cmd`; `Alt`/`Option` (with or without `Shift`) alone is refused.
+
+Two keys to choose with care:
+
+- **Print key:** many Linux desktops and Windows 11 (Snipping Tool) use it themselves. Then it
+  either does not arrive in the settings field, or it triggers both programs. Switch it off
+  there first, or take another key. Macs have no Print key.
+- **`Ctrl+Alt` on Windows:** `AltGr` counts as `Ctrl+Alt`. On a German keyboard `Ctrl+Alt+Q`
+  therefore also fires when you type `@` (likewise `E` for `€`, the default of Open editor, and
+  `7`, `8`, `9`, `0`, `+`, `<`, `M`). Take a combination with another key or with `Shift`.
 
 ## Output
 
@@ -509,20 +518,28 @@ Tray > **Settings...** opens it. **Save** applies everything at once, without a 
 | Field | Meaning |
 |---|---|
 | Capture folder | Where captures and Steps folders go; **Browse...** picks a folder. Must be an absolute path (`~` is allowed); it is created if missing. The editor strip switches to the new folder. |
-| Region / Delayed region / Repeat last region / Region as text / Window / Fullscreen / Steps / Scrolling / Open editor shortcut | Typed as text, e.g. `Ctrl+Alt+R` (format see [Settings and log](#settings-and-log)). |
+| Region / Delayed region / Repeat last region / Region as text / Window / Fullscreen / Steps / Scrolling / Open editor shortcut | Click the field (or `Tab` into it) and press the keys; the first usable combination counts, `Esc` cancels. **Reset to default** brings the original one back. |
 | Countdown of Delayed region | Whole seconds, 1 to 30. |
 | Steps click mark | Ring around the click and step number, independently. A recording already running keeps its mark. |
 | Autostart | Start screenshot when you log in, see [Autostart](#autostart). |
 
-Shortcuts: on Save the old reservations are released and the new ones reserved. If one of
-the new combinations is invalid, used twice, or taken by another program, a message says
-which, **all previous shortcuts are reserved again** and stay in use, and the dialog stays
-open for a correction. The tray menu always shows the shortcuts in use. The shortcut fields
-are text fields on purpose: pressing a combination that screenshot has reserved would
-trigger a capture instead of reaching the field.
+Which keys work as a shortcut:
+
+- Letters, digits and signs together with `Ctrl`, `Alt` or `Win`/`Super`/`Cmd`; `Shift` alone is
+  not enough. `F1` to `F12` and `Print` (not on macOS) also alone or with `Shift`.
+- Refused with a hint below the field: `Ctrl+C`, `Ctrl+X`, `Ctrl+V` (macOS: with `Cmd`), on
+  Linux also `Ctrl+Shift+C` and `Ctrl+Shift+V`, the number pad, and a combination another field
+  already has. To swap two shortcuts, give one of them a third combination first.
+- On macOS `Ctrl` is the Control key and `Alt` the Option key.
+
+**All shortcuts pause while the dialog is open**, also the one that stops a Steps recording
+(use tray > Stop steps). Save applies the new ones, Cancel brings the old ones back. If a new
+combination is taken by another program, a message says which, **all previous shortcuts stay
+valid**, and the dialog stays open for a correction; the shortcuts work again once it is
+closed. The tray menu always shows the shortcuts in use.
 
 Invalid values (relative folder, unknown key, the same shortcut twice) change nothing. The
-dialog writes only `capture_dir`, `hotkeys`, `delay` and `steps` into `settings.json` and keeps every
+dialog writes only `capture_dir`, `hotkeys`, `hotkey_codes`, `delay` and `steps` into `settings.json` and keeps every
 other entry (the editor's, the last region, and keys of newer versions). If `settings.json` cannot be read
 (broken by hand), it is **not** overwritten: the changes apply until Quit and a message
 says the file has to be fixed or deleted. Errors are logged with the full message.
@@ -594,6 +611,7 @@ an update:
     "scroll": "Ctrl+Alt+L",
     "editor": "Ctrl+Alt+E"
   },
+  "hotkey_codes": {},
   "steps": {
     "ring": true,
     "number": true
@@ -625,13 +643,16 @@ an update:
   image pixels (`2`, `4`, `8`) for frame and arrow, a font size in image pixels (`16`, `24`,
   `36`) for text and number.
 - Entries missing from an older file (e.g. `window`, `steps` from version 0.2, `editor`
-  from 0.3, the `editor` hotkey and `strip` from 1.1, the `scroll` hotkey from 1.7, the `delay`, `last` and `text` hotkeys and `delay` from 1.8) use their defaults; the file itself
+  from 0.3, the `editor` hotkey and `strip` from 1.1, the `scroll` hotkey from 1.7, the `delay`, `last` and `text` hotkeys and `delay` from 1.8, `hotkey_codes` from 1.12) use their defaults; the file itself
   is not rewritten at start.
-- Hotkeys: modifiers joined with `+`, then one key. Modifiers: `Ctrl`, `Alt`, `Shift`,
+- `hotkey_codes`: written by the settings dialog, the system's key code of each recorded hotkey,
+  e.g. `{"Ctrl+Alt+Y": 6}`. It belongs to this computer and keyboard; an entry counts only for
+  exactly that text, so a hotkey edited by hand works without it.
+- Hotkeys typed by hand (all of them stay valid in the dialog): modifiers joined with `+`, then one key. Modifiers: `Ctrl`, `Alt`, `Shift`,
   `Super` (also `Win`, `Meta`; on macOS also `Cmd`, `Option`). Keys: a letter or digit
   (needs a modifier), `F1` to `F12`, `Space`; Windows also `F13` to `F24` and `Print`;
-  Linux any X keysym name. On macOS letters mean key positions of the US layout (on a
-  German keyboard `Y` is the key labelled Z).
+  Linux any X keysym name. On macOS letters typed by hand mean key positions of the US layout
+  (on a German keyboard `Y` is the key labelled Z); recorded ones mean the key you pressed.
 
 A missing or unreadable file, or an invalid value, falls back to the defaults and is
 logged; a broken file is left untouched so you can fix it. Changes made in the
@@ -720,7 +741,8 @@ The Linux build pulls in `evdev` (a dependency of `pynput`, unused by screenshot
   hidden by it, not pixelated.
 - Settings: changing the shortcuts releases the old ones for a moment before the new ones
   are reserved; if one new combination fails, all shortcuts go back to the previous ones
-  (not just the failing one). Autostart: see the platform notes under [Autostart](#autostart).
+  (not just the failing one). Recording `Print` in the settings on Windows is untested on a
+  real keyboard. Autostart: see the platform notes under [Autostart](#autostart).
 - The log file grows without limit (no rotation).
 
 ## Tests
@@ -751,7 +773,8 @@ capturing, zoom keys and wheel, middle-button panning, drawing while zoomed, str
 and their fallback, `F6` / `Esc` / `Home` / `End`, the focus frame colour as actually
 painted, the toolbar icons and tooltips, Copy text: the image handed to Tesseract, the
 bundled version in the log, the disabled button without language data, errors of the
-recognition process, and with the bundled Tesseract the recognised text, timeout and Quit), the settings dialog (validation, changing shortcuts with fallback when one is taken,
+recognition process, and with the bundled Tesseract the recognised text, timeout and Quit), the settings dialog (validation, recording shortcuts with the
+rules of all three platforms, pause while it is open, Save, Cancel, fallback when one is taken,
 keeping unknown settings keys, broken files), releasing hotkeys on all three platforms, and
 the autostart entries of all three platforms (written into a temporary folder or a fake
 registry). Real captures, the tray icon, real hotkeys, the real window lists, real click

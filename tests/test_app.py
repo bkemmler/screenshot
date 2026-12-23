@@ -18,8 +18,11 @@ class StubHotkeys(QtCore.QObject):
     triggered = QtCore.Signal(str)
     errors = []
 
-    def __init__(self, hotkeys):
+    def __init__(self, hotkeys, codes):
         super().__init__()
+
+    def close(self):
+        pass
 
 
 def make_app(tmp_path, monkeypatch, errors=()):
@@ -261,7 +264,7 @@ def test_taken_hotkey_shows_warning(qapp, tmp_path, monkeypatch):
 
 
 def test_no_x_connection_keeps_running(qapp, tmp_path, monkeypatch):
-    def broken(_hotkeys):
+    def broken(_hotkeys, _codes):
         raise ConnectionRefusedError("no X server")
     monkeypatch.setattr(app_module.hotkeys, "Hotkeys", broken)
     a = app_module.App(default_settings(), tmp_path / "settings.json")
@@ -1044,8 +1047,9 @@ class ReservingHotkeys(QtCore.QObject):
     triggered = QtCore.Signal(str)
     taken, active = set(), {}
 
-    def __init__(self, hotkeys):
+    def __init__(self, hotkeys, codes):
         super().__init__()
+        ReservingHotkeys.codes = codes
         assert not set(hotkeys) & set(ReservingHotkeys.active)  # the previous ones were released first
         self.errors = [f"{t} ({m}) is already used by another program" for m, t in hotkeys.items() if t in self.taken]
         self.mine = {m: t for m, t in hotkeys.items() if t not in self.taken}
@@ -1153,21 +1157,93 @@ def test_broken_settings_file_is_not_overwritten(settings_app, tmp_path, caplog)
     assert settings_app.settings["hotkeys"] == NEW_KEYS  # applied until quit
 
 
+def record(dialog, mode, letter):
+    """Press Ctrl+Alt+`letter` in the field of `mode`, with the native code this platform sends."""
+    mods = Qt.KeyboardModifier.AltModifier | (Qt.KeyboardModifier.MetaModifier if sys.platform == "darwin"
+                                              else Qt.KeyboardModifier.ControlModifier)
+    code = app_module.hotkeys.parse(f"Ctrl+{letter}")[1]
+    edit = dialog.keys[mode]
+    edit.start()
+    QtWidgets.QApplication.sendEvent(edit, QtGui.QKeyEvent(QtCore.QEvent.Type.KeyPress, ord(letter), mods, 0, code, 0))
+    return code
+
+
+def test_hotkeys_pause_while_the_dialog_is_open(settings_app, tmp_path):
+    a = settings_app
+    old = dict(a.settings["hotkeys"])
+    assert ReservingHotkeys.active == old
+    a.open_settings()
+    d = a.dialog
+    assert ReservingHotkeys.active == {} and a.hotkeys is None
+    a.open_settings()
+    assert a.dialog is d  # F-82: only one
+    record(d, "region", "Q")
+    assert d.keys["region"].text() == "Ctrl+Alt+Q"
+    d.reject()  # Cancel: the old ones again
+    assert ReservingHotkeys.active == old == a.settings["hotkeys"]
+    a.open_settings()
+    assert a.dialog.keys["region"].text() == "Ctrl+Alt+R"
+    code = record(a.dialog, "region", "Q")
+    a.dialog.accept()
+    new = {**old, "region": "Ctrl+Alt+Q"}
+    assert ReservingHotkeys.active == new and ReservingHotkeys.codes == {"Ctrl+Alt+Q": code}
+    stored = load_settings(tmp_path / "settings.json")
+    assert stored["hotkeys"] == new and stored["hotkey_codes"] == {"Ctrl+Alt+Q": code}
+    a.open_settings()
+    a.dialog.keys["region"].reset.click()
+    a.dialog.accept()
+    assert load_settings(tmp_path / "settings.json")["hotkey_codes"] == {}  # no stale code left
+    assert ReservingHotkeys.active == old
+
+
+def test_refused_hotkey_in_the_dialog_brings_the_old_ones_back(settings_app):
+    a = settings_app
+    old = dict(a.settings["hotkeys"])
+    ReservingHotkeys.taken = {"Ctrl+Alt+Q"}
+    a.open_settings()
+    d = a.dialog
+    record(d, "region", "Q")
+    d.accept()
+    assert d.isVisible() and "Ctrl+Alt+Q (region) is already used by another program" in d.box.text()
+    assert a.settings["hotkeys"] == old and ReservingHotkeys.active == {}  # still open: paused
+    d.close()
+    assert ReservingHotkeys.active == old
+
+
+def test_dialog_refuses_the_same_hotkey_twice(settings_app):
+    a = settings_app
+    a.open_settings()
+    edit = a.dialog.keys["region"]
+    record(a.dialog, "region", "W")
+    assert edit.recording and edit.spec == "Ctrl+Alt+R"
+    assert edit.hint.text() == "Ctrl+Alt+W is already the shortcut of Window."
+    QtWidgets.QApplication.processEvents()
+    labels = [w for w in a.dialog.findChildren(QtWidgets.QLabel) if w.isVisible() and w.wordWrap()]
+    assert edit.hint in labels and all(w.height() >= w.heightForWidth(w.width()) for w in labels)  # nothing cut off
+    record(a.dialog, "window", "Q")
+    record(a.dialog, "region", "W")  # free now
+    assert edit.spec == "Ctrl+Alt+W"
+    a.dialog.keys["window"].reset.click()  # its default is taken now
+    assert a.dialog.keys["window"].spec == "Ctrl+Alt+Q"
+    assert "already the shortcut of Region" in a.dialog.keys["window"].hint.text()
+    a.dialog.close()
+
+
 def test_dialog_saves_and_stays_open_on_errors(settings_app, tmp_path):
     a = settings_app
     a.open_settings()
     d = a.dialog
     assert d.isVisible() and d.keys["region"].text() == "Ctrl+Alt+R" and d.ring.isChecked()
     assert not d.autostart.isEnabled() and "runs from source" in d.autostart_state.text()  # tests are not frozen
-    d.keys["window"].setText("Ctrl+Nope")
+    d.keys["window"].spec = "Ctrl+Nope"  # as written by hand in the settings file
     d.accept()
     assert d.isVisible() and "not a valid shortcut" in d.box.text()
     assert d.keys["editor"].text() == "Ctrl+Alt+E"  # F-60: the fifth shortcut, checked like the others
-    d.keys["editor"].setText("ctrl+alt+r")
+    d.keys["editor"].spec = "ctrl+alt+r"
     d.accept()
     assert d.isVisible() and "Region and Open editor have the same shortcut" in d.box.text()
-    d.keys["editor"].setText("Ctrl+Alt+E")
-    d.keys["window"].setText("Ctrl+Alt+Q")
+    d.keys["editor"].reset.click()
+    record(d, "window", "Q")
     d.number.setChecked(False)
     assert d.delay.value() == 5
     d.delay.setValue(99)  # F-75: the field stops at 30

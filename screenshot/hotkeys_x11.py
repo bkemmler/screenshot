@@ -8,6 +8,8 @@ import logging
 from PySide6 import QtCore
 from Xlib import X, XK, display, error
 
+from .core import split_hotkey
+
 log = logging.getLogger("screenshot")
 
 MODIFIERS = {"ctrl": X.ControlMask, "control": X.ControlMask, "alt": X.Mod1Mask,
@@ -17,9 +19,10 @@ LOCKS = X.LockMask | X.Mod2Mask  # CapsLock, NumLock
 LOCK_VARIANTS = (0, X.LockMask, X.Mod2Mask, LOCKS)
 
 
-def parse(text):
-    """'Ctrl+Alt+R' -> (X modifier mask, keysym). Raises ValueError with a readable reason."""
-    *mods, key = [part.strip() for part in text.split("+")]
+def parse(text, codes={}):
+    """'Ctrl+Alt+R' -> (X modifier mask, keysym). `codes` has the keysyms of recorded hotkeys (F-82),
+    needed for signs like '+' that have no keysym of that name. Raises ValueError with a readable reason."""
+    mods, key = split_hotkey(text)
     mask = 0
     for m in mods:
         if m.lower() not in MODIFIERS:
@@ -31,6 +34,7 @@ def parse(text):
         keysym = XK.string_to_keysym(key.lower())
     else:
         keysym = XK.string_to_keysym(key) or XK.string_to_keysym(key.capitalize())  # f5 -> F5
+    keysym = keysym or codes.get(text, X.NoSymbol)
     if keysym == X.NoSymbol:
         raise ValueError(f"unknown key '{key}'")
     return mask, keysym
@@ -40,8 +44,8 @@ class Hotkeys(QtCore.QObject):
     """Grabs the hotkeys on its own X connection and emits `triggered(mode)`."""
     triggered = QtCore.Signal(str)
 
-    def __init__(self, hotkeys):
-        """`hotkeys`: {mode: 'Ctrl+Alt+R', ...}. Combinations that cannot be grabbed end up
+    def __init__(self, hotkeys, codes={}):
+        """`hotkeys`: {mode: 'Ctrl+Alt+R', ...}, `codes`: see parse(). Combinations that cannot be grabbed end up
         as user-readable messages in `self.errors`; the others work."""
         super().__init__()
         self.errors = []
@@ -51,13 +55,16 @@ class Hotkeys(QtCore.QObject):
         root = self._d.screen().root
         for mode, text in hotkeys.items():
             try:
-                mask, keysym = parse(text)
+                mask, keysym = parse(text, codes)
             except ValueError as e:
                 self.errors.append(f"{mode}: '{text}' is not a valid shortcut ({e})")
                 continue
             keycode = self._d.keysym_to_keycode(keysym)
             if not keycode:
                 self.errors.append(f"{mode}: the key in '{text}' is not on this keyboard")
+                continue
+            if (keycode, mask) in self._modes:  # Ctrl+Shift+1 and Ctrl+Shift+!; X accepts a second own grab
+                self.errors.append(f"{text} ({mode}) is the same key as for {self._modes[(keycode, mask)]}")
                 continue
             catch = error.CatchError(error.BadAccess)
             for lock in LOCK_VARIANTS:

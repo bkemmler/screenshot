@@ -12,8 +12,10 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from . import VERSION, autostart, windowlist
 from .editor import Editor, enlarged
 from . import core
-from .core import (DELAYS, LABELS, Stitcher, config_dir, control_pos, crop, draw_mark, load_settings, log, logical_rect,
-                   make_steps_dir, remove_steps_dir, save_png, save_step, setup_logging, update_settings, window_at)
+from .core import (DELAYS, LABELS, Stitcher, config_dir, control_pos, crop, default_settings, draw_mark, load_settings,
+                   log, logical_rect, make_steps_dir, remove_steps_dir, save_png, save_step, setup_logging,
+                   update_settings, window_at)
+from .hotkeyedit import HotkeyEdit
 
 if sys.platform == "win32":
     from . import hotkeys_win as hotkeys
@@ -35,8 +37,6 @@ HIDE_DELAY_MS = 200  # let a hidden editor disappear from the screen before the 
 SCROLL_WAIT_MS = 300  # F-73: after each wheel step, for the application to redraw
 SCROLL_PROBES = (1, 4, 16)  # wheel units tried until the content moves: pynput's unit differs per platform
 SCROLL_MIN_HEIGHT = 50  # logical pixels; lower regions are refused
-HOTKEY_HELP = ("Modifiers joined with +, then one key, e.g. Ctrl+Alt+R.\nModifiers: Ctrl, Alt, Shift, Super"
-               " (macOS also Cmd, Option).\nKeys: a letter or digit, F1 to F12, Space.")
 
 
 def app_icon():
@@ -62,7 +62,7 @@ def app_icon():
     return QtGui.QIcon(pixmap)
 
 
-def check_settings(capture_dir, keys):
+def check_settings(capture_dir, keys, codes):
     """Error messages for values of the settings dialog that can never work (F-51)."""
     errors = []
     if not capture_dir or not Path(capture_dir).expanduser().is_absolute():
@@ -70,7 +70,7 @@ def check_settings(capture_dir, keys):
     parsed = {}
     for mode, text in keys.items():
         try:
-            parsed[mode] = hotkeys.parse(text)
+            parsed[mode] = hotkeys.parse(text, codes)
         except ValueError as e:
             errors.append(f"{LABELS[mode]}: '{text}' is not a valid shortcut ({e}).")
     modes = list(parsed)
@@ -720,7 +720,14 @@ class App(QtCore.QObject):
         log.info("capture folder %s", self.out)
 
         self.hotkeys = None
-        errors = self.reserve(settings["hotkeys"])
+        self.resume()
+
+    def resume(self):
+        """Reserve the hotkeys of the settings unless they are in use: at the start, and when the
+        settings dialog, which pauses them (F-82), closes."""
+        if self.hotkeys is not None:
+            return
+        errors = self.reserve(self.settings["hotkeys"], self.settings["hotkey_codes"])
         if self.hotkeys is None:
             self.warn(errors[0])
         elif errors:
@@ -735,10 +742,10 @@ class App(QtCore.QObject):
             log.info("tray icon clicked")
             self.tray_click.start()
 
-    def reserve(self, keys):
+    def reserve(self, keys, codes):
         """Reserve `keys` with the system (F-42) and connect them; returns user-readable errors."""
         try:
-            hk = hotkeys.Hotkeys(keys)
+            hk = hotkeys.Hotkeys(keys, codes)
         except Exception:
             log.exception("global hotkeys unavailable")
             return ["Global shortcuts are not available, use the tray menu.\n"
@@ -757,23 +764,23 @@ class App(QtCore.QObject):
                 log.exception("could not release the global hotkeys")
             self.hotkeys = None
 
-    def set_hotkeys(self, keys):
+    def set_hotkeys(self, keys, codes):
         """F-41: release the reserved shortcuts and reserve `keys` instead. If one of them fails,
         the previous ones are reserved again, so no mode silently loses its working shortcut.
         Returns user-readable errors; empty if `keys` are in use now."""
         old = self.settings["hotkeys"]
         self.release()
-        errors = self.reserve(keys)
+        errors = self.reserve(keys, codes)
         if errors:
             self.release()
-            again = self.reserve(old)
+            again = self.reserve(old, self.settings["hotkey_codes"])
             log.warning("hotkeys %s refused, back to %s", keys, old)
             errors.append("The previous shortcuts stay in use: "
                           + ", ".join(f"{LABELS[m]} {old[m]}" for m in LABELS) + "."
                           + ("\n\nThese could not be reserved again either:\n" + "\n".join(again) if again else ""))
         else:
-            self.settings["hotkeys"] = dict(keys)
-            log.info("hotkeys changed to %s", keys)
+            self.settings["hotkeys"], self.settings["hotkey_codes"] = dict(keys), dict(codes)
+            log.info("hotkeys in use: %s, recorded key codes %s", keys, codes)
         self.update_menu()
         return errors
 
@@ -788,16 +795,19 @@ class App(QtCore.QObject):
     def open_settings(self):
         if self.dialog is None or not self.dialog.isVisible():
             self.dialog = SettingsDialog(self)
-            log.info("settings dialog opened")
+            self.dialog.finished.connect(self.resume)
+            self.release()  # F-82: a reserved hotkey would never reach its field
+            log.info("settings dialog opened, hotkeys paused")
         self.dialog.show()
         self.dialog.raise_()
         self.dialog.activateWindow()
 
-    def apply_settings(self, capture_dir, keys, delay, steps, autostart_on):
+    def apply_settings(self, capture_dir, keys, delay, steps, autostart_on, codes={}):
         """Settings dialog (F-51): check the values, apply them at once (F-41) and store them,
-        keeping every other key of the settings file. Returns user-readable errors; empty if
-        everything went through. Invalid values change nothing."""
-        errors = check_settings(capture_dir, keys)
+        keeping every other key of the settings file. `codes`: key codes of recorded hotkeys
+        (F-82). Returns user-readable errors; empty if everything went through. Invalid values
+        change nothing."""
+        errors = check_settings(capture_dir, keys, codes)
         if errors:
             return errors
         out = Path(capture_dir).expanduser()
@@ -806,8 +816,9 @@ class App(QtCore.QObject):
         except OSError as e:
             log.exception("could not create the capture folder %s", out)
             return [f"The capture folder {out} cannot be created: {e}"]
-        if keys != self.settings["hotkeys"] or self.hotkeys is None or self.hotkeys.errors:
-            errors = self.set_hotkeys(keys)
+        if (keys != self.settings["hotkeys"] or codes != self.settings["hotkey_codes"]
+                or self.hotkeys is None or self.hotkeys.errors):
+            errors = self.set_hotkeys(keys, codes)
         if out != self.editor.out:
             self.editor.strip_page = 0  # F-69: a new folder starts at page one
         self.out = self.editor.out = out
@@ -817,7 +828,7 @@ class App(QtCore.QObject):
         if self.editor.isVisible():
             self.editor.refresh_strip()  # F-26 lists the new folder
         errors += self.set_autostart(autostart_on)
-        changes = {k: self.settings[k] for k in ("capture_dir", "hotkeys", "delay", "steps")}
+        changes = {k: self.settings[k] for k in ("capture_dir", "hotkeys", "hotkey_codes", "delay", "steps")}
         try:
             update_settings(self.settings_path, changes)
             log.info("settings saved: %s", changes)
@@ -1128,13 +1139,21 @@ class SettingsDialog(QtWidgets.QDialog):
         row.addWidget(self.folder)
         row.addWidget(browse)
         form.addRow("Capture folder", row)
-        # shortcut: plain text fields, no QKeySequenceEdit: our own reserved shortcuts would never
-        # reach it, and on macOS Qt names Cmd "Ctrl"; switch if users ask for "press the keys"
+        note = QtWidgets.QLabel("To change a shortcut, click its field and press the keys. All shortcuts pause while"
+                                " this window is open.")
+        note.setWordWrap(True)
+        form.addRow(note)
         self.keys = {}
-        for mode, label in LABELS.items():
-            self.keys[mode] = QtWidgets.QLineEdit(s["hotkeys"][mode])
-            self.keys[mode].setToolTip(HOTKEY_HELP)
-            form.addRow(f"{label} shortcut", self.keys[mode])
+        for mode, label in LABELS.items():  # F-82
+            text = s["hotkeys"][mode]
+            edit = self.keys[mode] = HotkeyEdit(f"{label} shortcut", text, s["hotkey_codes"].get(text),
+                                                default_settings()["hotkeys"][mode],
+                                                lambda text, code, m=mode: self.refusal(m, text, code))
+            row = QtWidgets.QGridLayout()
+            row.addWidget(edit, 0, 0)
+            row.addWidget(edit.reset, 0, 1)
+            row.addWidget(edit.hint, 1, 0, 1, 2)
+            form.addRow(f"{label} shortcut", row)
         self.delay = QtWidgets.QSpinBox(minimum=DELAYS[0], maximum=DELAYS[-1], suffix=" s", value=s["delay"])
         form.addRow("Countdown of Delayed region", self.delay)
         self.ring = QtWidgets.QCheckBox("Ring around the click")
@@ -1156,6 +1175,13 @@ class SettingsDialog(QtWidgets.QDialog):
         form.addRow(buttons)
         self.setMinimumWidth(520)
         self.show_autostart()
+
+    def event(self, event):
+        done = super().event(event)
+        if event.type() in (QtCore.QEvent.Type.Show, QtCore.QEvent.Type.LayoutRequest):
+            # Qt does not count wrapped labels (note, hints, autostart) into the height of a window
+            self.resize(self.width(), max(self.height(), self.layout().totalHeightForWidth(self.width())))
+        return done
 
     def show_autostart(self):
         """The real state of the entry (F-44), not a remembered setting."""
@@ -1187,12 +1213,31 @@ class SettingsDialog(QtWidgets.QDialog):
         if folder:
             self.folder.setText(folder)
 
+    def refusal(self, mode, text, code):
+        """F-82: why `text` cannot be the shortcut of `mode`, or '' if it can."""
+        try:
+            new = hotkeys.parse(text, {} if code is None else {text: code})
+        except ValueError as e:
+            return f"{text} cannot be used ({e})."
+        for other, edit in self.keys.items():
+            try:
+                if other != mode and hotkeys.parse(edit.spec, edit.codes()) == new:
+                    return f"{text} is already the shortcut of {LABELS[other]}."
+            except ValueError:
+                pass  # an invalid one from the settings file; Save names it
+        return ""
+
     def accept(self):
+        codes = {}
+        for edit in self.keys.values():
+            codes |= edit.codes()
         errors = self.app.apply_settings(
-            self.folder.text().strip(), {mode: edit.text().strip() for mode, edit in self.keys.items()},
-            self.delay.value(), {"ring": self.ring.isChecked(), "number": self.number.isChecked()}, self.autostart.isChecked())
+            self.folder.text().strip(), {mode: edit.spec for mode, edit in self.keys.items()},
+            self.delay.value(), {"ring": self.ring.isChecked(), "number": self.number.isChecked()},
+            self.autostart.isChecked(), codes)
         self.show_autostart()
         if errors:
+            self.app.release()  # F-82: Save has reserved the hotkeys; the dialog stays open, so pause them again
             log.warning("settings dialog: %s", " | ".join(errors))
             self.box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Warning, "screenshot", "\n\n".join(errors),
                                              parent=self)

@@ -39,6 +39,14 @@ def test_parse_invalid(text, reason):
         parse(text)
 
 
+def test_parse_recorded_signs():
+    """F-82: a recorded sign brings its keysym; for letters the name stays decisive."""
+    assert parse("Ctrl++", {"Ctrl++": 0x2B}) == (X.ControlMask, 0x2B)
+    assert parse("Ctrl+Alt+R", {"Ctrl+Alt+R": 0x52}) == (CTRL_ALT, XK.string_to_keysym("r"))
+    with pytest.raises(ValueError, match="unknown key"):
+        parse("Ctrl++")
+
+
 class FakeDisplay:
     """Stands in for Xlib.display.Display; `taken` holds grabs of 'another program'."""
     taken = set()
@@ -51,7 +59,7 @@ class FakeDisplay:
         return SimpleNamespace(root=self)
 
     def keysym_to_keycode(self, keysym):
-        return {XK.string_to_keysym("r"): 27, XK.string_to_keysym("f"): 41}.get(keysym, 0)
+        return {XK.string_to_keysym("r"): 27, 0x21: 10, XK.string_to_keysym("1"): 10,XK.string_to_keysym("f"): 41}.get(keysym, 0)
 
     def grab_key(self, keycode, mods, _owner, _pm, _km, onerror=None):
         if (keycode, mods) in self.taken:
@@ -106,6 +114,11 @@ def test_taken_combination_is_reported_and_released(qapp, fake):
     hk = X11Hotkeys({"region": "Ctrl+Alt+R", "fullscreen": "Ctrl+Alt+F"})
     assert hk.errors == ["Ctrl+Alt+F (fullscreen) is already used by another program"]
     assert all(code == 27 for code, _ in hk._d.grabs)  # partial fullscreen grabs undone
+
+
+def test_two_names_of_one_key_are_reported(qapp, fake):
+    hk = X11Hotkeys({"region": "Ctrl+Shift+1", "steps": "Ctrl+Shift+!"}, {"Ctrl+Shift+!": 0x21})
+    assert hk.errors == ["Ctrl+Shift+! (steps) is the same key as for region"]
 
 
 def test_invalid_and_unmapped_keys_are_reported(qapp, fake):

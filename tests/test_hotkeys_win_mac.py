@@ -44,6 +44,14 @@ def test_default_hotkeys_of_m3(qapp, module, window, steps):
     assert module.parse(keys["window"]) == window and module.parse(keys["steps"]) == steps
 
 
+@pytest.mark.parametrize("module, ctrl", [(hotkeys_win, 0x2), (hotkeys_mac, 0x1000)])
+def test_recorded_key_codes_win_over_the_table(module, ctrl):
+    """F-82: signs, and Y/Z on a German Mac keyboard; code 0 is the A key of a Mac."""
+    assert module.parse("Ctrl+Y", {"Ctrl+Y": 0x06}) == (ctrl, 0x06)
+    assert module.parse("Ctrl++", {"Ctrl++": 0}) == (ctrl, 0)
+    assert module.parse("Ctrl+Y", {"Alt+Y": 0x06}) == module.parse("Ctrl+Y")
+
+
 def test_mac_has_no_print_key():
     with pytest.raises(ValueError, match="unknown key"):
         hotkeys_mac.parse("Print")
@@ -101,13 +109,14 @@ class FakeCarbon:
     def __init__(self, status):
         self.status, self.registered, self.handler = status, [], None
         self.event_id = None
-        self.unregistered, self.removed = [], None
+        self.unregistered, self.installs = [], 0
 
     def GetApplicationEventTarget(self):
         return 42
 
     def InstallEventHandler(self, target, handler, _n, _spec, _data, _out):
         self.handler = handler
+        self.installs += 1
         return 0
 
     def RegisterEventHotKey(self, keycode, mask, hotkey_id, _target, options, _ref):
@@ -122,14 +131,12 @@ class FakeCarbon:
         self.unregistered.append(ref)
         return 0
 
-    def RemoveEventHandler(self, ref):
-        self.removed = ref
-        return 0
-
 
 def mac_hotkeys(monkeypatch, status=None):
     carbon = FakeCarbon(status or {})
     monkeypatch.setattr(hotkeys_mac, "_load_carbon", lambda: carbon)
+    monkeypatch.setattr(hotkeys_mac, "_handler", None)
+    monkeypatch.setattr(hotkeys_mac, "_active", None)
     return hotkeys_mac.Hotkeys(HOTKEYS), carbon
 
 
@@ -147,12 +154,20 @@ def test_mac_registers_exclusively_and_fires(qapp, monkeypatch):
     assert fired == ["region"]
 
 
-def test_mac_close_unregisters_and_removes_the_handler(qapp, monkeypatch):
+def test_mac_close_unregisters_and_keeps_the_one_handler(qapp, monkeypatch):
     hk, carbon = mac_hotkeys(monkeypatch, {0x03: hotkeys_mac.EVENT_HOTKEY_EXISTS_ERR})
     refs = list(hk._refs)
     hk.close()
     assert carbon.unregistered == refs and len(refs) == 1
-    assert carbon.removed is hk._handler_ref and hk._modes == {} and hk._refs == []
+    assert hk._modes == {} and hk._refs == []
+    carbon.event_id = (hotkeys_mac.SIGNATURE, 1)
+    assert carbon.handler(None, None, None) == hotkeys_mac.EVENT_NOT_HANDLED_ERR  # paused (F-82)
+    new = hotkeys_mac.Hotkeys({"steps": "Ctrl+Alt+S"})
+    fired = []
+    new.triggered.connect(fired.append)
+    assert carbon.installs == 1 and carbon.handler(None, None, None) == 0  # it serves the new ones
+    qapp.processEvents()
+    assert fired == ["steps"]
 
 
 def test_mac_conflicts_are_reported(qapp, monkeypatch):

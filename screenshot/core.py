@@ -35,20 +35,29 @@ def setup_logging(folder):
     QtCore.qInstallMessageHandler(lambda _mode, _ctx, msg: log.warning("Qt: %s", msg))
 
 
-def parse_hotkey(text, modifiers, keys):
+def split_hotkey(text):
+    """'Ctrl+Alt+R' -> (['Ctrl', 'Alt'], 'R'); the key itself may be a plus: 'Ctrl++'."""
+    text = text.strip()
+    mods, _, key = text[:-1].rpartition("+")
+    return [m.strip() for m in mods.split("+")] if mods else [], (key + text[-1:]).strip()
+
+
+def parse_hotkey(text, modifiers, keys, codes):
     """'Ctrl+Alt+R' -> (modifier mask, key code) using the platform tables `modifiers`
-    (lower-case names) and `keys` (upper-case names). Raises ValueError with a readable reason."""
-    *mods, key = [part.strip() for part in text.split("+")]
+    (lower-case names) and `keys` (upper-case names). A key code recorded for exactly this text
+    in `codes` wins over the table (F-82). Raises ValueError with a readable reason."""
+    mods, key = split_hotkey(text)
     mask = 0
     for m in mods:
         if m.lower() not in modifiers:
             raise ValueError(f"unknown modifier '{m}'")
         mask |= modifiers[m.lower()]
-    if key.upper() not in keys:
+    code = codes.get(text, keys.get(key.upper()))
+    if code is None:
         raise ValueError(f"unknown key '{key}'")
     if len(key) == 1 and not mask:
         raise ValueError("a single key needs at least one modifier")
-    return mask, keys[key.upper()]
+    return mask, code
 
 
 # Editor styles (F-24): fixed palette; per tool three line widths or font sizes, in image pixels
@@ -69,6 +78,7 @@ def default_settings():
             "hotkeys": {"region": "Ctrl+Alt+R", "delay": "Ctrl+Alt+D", "last": "Ctrl+Alt+G", "text": "Ctrl+Alt+O", "window": "Ctrl+Alt+W",
                         "fullscreen": "Ctrl+Alt+F", "steps": "Ctrl+Alt+S", "scroll": "Ctrl+Alt+L",
                         "editor": "Ctrl+Alt+E"},
+            "hotkey_codes": {},  # F-82: {text of a recorded hotkey: native key code}
             "steps": {"ring": True, "number": True},  # click mark in step images (F-14)
             "editor": {"always_on_top": False,  # F-27
                        "strip": THUMBS[0][0],  # F-62: thumbnail width
@@ -97,7 +107,8 @@ def update_settings(path, changes):
         if not isinstance(data, dict):
             raise ValueError(f"{path} does not contain a JSON object; fix or delete it")
     for key, value in changes.items():  # merge sections, so unknown entries inside them survive too
-        data[key] = {**data[key], **value} if isinstance(value, dict) and isinstance(data.get(key), dict) else value
+        merge = key != "hotkey_codes" and isinstance(value, dict) and isinstance(data.get(key), dict)  # no stale codes
+        data[key] = {**data[key], **value} if merge else value
     save_settings(path, data)
 
 
@@ -157,6 +168,11 @@ def load_settings(path):
             result["hotkeys"][mode] = value
         else:
             log.error("settings: hotkey for %s must be a string, using %s", mode, default)
+    codes = data.get("hotkey_codes", {})
+    if isinstance(codes, dict) and all(type(c) is int and 0 <= c < 2**32 for c in codes.values()):
+        result["hotkey_codes"] = codes
+    else:
+        log.error("settings: hotkey_codes must map hotkeys to key codes, ignored")
     steps = data.get("steps", {})
     if not isinstance(steps, dict):
         log.error("settings: steps must be an object, using defaults")
