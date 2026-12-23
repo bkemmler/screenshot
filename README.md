@@ -68,6 +68,20 @@ The builds are **not signed**, so each system asks once for confirmation.
 
 **macOS** (Apple Silicon, macOS 15 Sequoia or newer; the bundled Tesseract needs macOS 15)
 
+> [!IMPORTANT]
+> **Remove the macOS permissions** (after an update, when macOS asks again although the switch is
+> on, or before you delete the app): quit screenshot, then run this in the Terminal of the Mac:
+>
+> ```text
+> tccutil reset All one.mqc.screenshot
+> ```
+>
+> It removes every permission of screenshot and of no other app, without admin rights. Run it while
+> `screenshot.app` is still on the Mac; after the app is deleted, it can fail. By hand: System
+> Settings > Privacy & Security > **Screen & System Audio Recording**, **Accessibility** and **Input
+> Monitoring**, select `screenshot` in each list and click **−**. To use screenshot again, start
+> it and allow the permissions anew (step 4).
+
 1. Unpack the zip (double-click) and move `screenshot.app` to `Applications` or anywhere else.
 2. First start: right-click `screenshot.app` > **Open** > **Open**. On macOS 15 and later
    this may only show a warning; then open System Settings > Privacy & Security, scroll
@@ -92,8 +106,7 @@ The builds are **not signed**, so each system asks once for confirmation.
    window at the start then shows it; see the next point if the switches are already on.
 6. **After an update macOS asks again although the switch is on:** the build is signed ad
    hoc, so macOS ties each permission to one build; the switch shown belongs to the old one.
-   Remove the stale entries and allow again. Either select `screenshot.app` in each of the
-   three lists above and click **−**, or run
+   Remove the stale entries as in the box above and allow again. Or let a script do all steps:
    [`tools/macos-reset-permissions.sh`](tools/macos-reset-permissions.sh) in the Terminal of
    the Mac: `bash macos-reset-permissions.sh` (optionally with the path of the app). It quits
    screenshot, resets Screen Recording, Accessibility and Input Monitoring for
