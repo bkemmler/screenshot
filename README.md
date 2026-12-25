@@ -1,7 +1,7 @@
 # screenshot
 
 Screen capture tool for Linux (X11), macOS and Windows: press a hotkey, capture, annotate,
-paste. It runs in the tray and needs no installation. **Version 1.13.0**
+paste. It runs in the tray and needs no installation. **Version 1.14.0**
 
 ![The editor with a frame, an arrow, a number, a text and a blurred column; the strip of recent captures below](docs/images/editor.png)
 
@@ -45,7 +45,7 @@ when it stops. `Ctrl+Alt+E` opens the editor at any time.
 |---|---|
 | [Automatic saving](#output) | Every image is saved as PNG with date and time; the editor never changes the original |
 | Clipboard | A new capture can be pasted at once (except Steps images) |
-| Several screens | The selection follows the pointer from screen to screen |
+| Several screens | The selection follows the pointer from screen to screen, also after docking and undocking ([Linux: by a self-restart](#known-limits)) |
 | Keyboard | The editor's main functions have keys; `F1` shows them all |
 | [Settings](#settings-dialog) | Capture folder, hotkeys, countdown and click mark, applied without a restart |
 | [Autostart](#autostart) | Optional start at login, without admin rights |
@@ -695,7 +695,9 @@ take effect after a restart. The file is written via a temporary file, so an int
 write does not leave a half-written file.
 
 `screenshot.log` (UTF-8; from source also printed to the terminal): start with version,
-Qt and platform details, every screen with geometry and scale factor, every grab with the
+Qt and platform details, every screen with geometry and scale factor, every screen plugged
+in, unplugged or changed while screenshot runs, on Linux every self-restart for missed
+monitors with the reason (the monitors of the X server and those Qt knows), every grab with the
 pixmap size, scale factor and a hint whether the image is blank, every capture with file
 name, the number of windows found for window capture, Steps start (region, folder) and
 stop (image count), every step with click position and how many milliseconds after the
@@ -744,6 +746,15 @@ The Linux build pulls in `evdev` (a dependency of `pynput`, unused by screenshot
 - Linux: holding a hotkey down triggers it repeatedly (X key autorepeat).
 - macOS: the live menu bar may stay above the region overlay, so a drag cannot start there.
 - A region lies within one screen. Mixed scale factors on several monitors are untested.
+- Linux: Qt can miss a monitor that is plugged in while screenshot runs. screenshot therefore
+  compares its screens with the X server's monitors every 5 seconds and restarts itself if they
+  differ at two checks in a row; the tray icon disappears for a moment. It never restarts during
+  a capture or recording, or while the editor or the settings are open; close the editor if a
+  message asks for it. There is one restart per monitor arrangement: if that does not help, a
+  message asks you to quit and start screenshot. As after Quit, it depends on the desktop whether
+  an image copied before stays in the clipboard. An AppImage started with
+  `--appimage-extract-and-run` cannot restart itself and only shows the message. On Windows and
+  macOS changes of the screens are only logged.
 - Delayed region on Linux: an open menu usually holds the keyboard, so the shortcut that cancels
   the countdown may not arrive while the menu is open.
 - Window capture on Linux needs a window manager that publishes `_NET_CLIENT_LIST_STACKING`
@@ -801,7 +812,8 @@ step size, the end, stopping by `Esc`, hotkey and click, mouse moves that only p
 back, the refused low rectangle), Region as text (only the text of the selection, no file, no
 editor, the clipboard kept without a result), Repeat last region (after a restart, and when the
 area no longer fits), Delayed region (selection, countdown, cancel, ignored shortcuts, a screen
-unplugged meanwhile), the macOS permissions window, the tray icon click, and the editor (all tools driven with
+unplugged meanwhile), monitors Qt missed (the comparison, when screenshot restarts itself and
+when not, with a faked X server and without really starting a process), the macOS permissions window, the tray icon click, and the editor (all tools driven with
 simulated mouse and keys, undo/redo, blur, redact, crop, saving rules, editing saved annotations again and damaged annotation files, Steps paging, strip with
 click, `Enter` and `Space`, strip pages with their triangles and arrow keys, settings memory, Open editor with and without captures and while
 capturing, zoom keys and wheel, middle-button panning, drawing while zoomed, strip sizes

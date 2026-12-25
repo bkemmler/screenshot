@@ -57,6 +57,19 @@ def x11_windows(d, own_pid):
     return rects
 
 
+def x11_monitors():
+    """Sorted [[x, y, width, height]] in native pixels of the monitors the X server has now (F-85),
+    to compare with Qt's list. Raises if the server cannot be asked (e.g. RandR older than 1.5)."""
+    from Xlib import display
+    from Xlib.ext import randr  # noqa: F401 - Display() loads it by name, which PyInstaller cannot see
+    d = display.Display()
+    try:
+        return sorted([m.x, m.y, m.width_in_pixels, m.height_in_pixels]
+                      for m in d.screen().root.xrandr_get_monitors().monitors)
+    finally:
+        d.close()
+
+
 def _win32():
     import ctypes
     from ctypes import byref, sizeof, wintypes

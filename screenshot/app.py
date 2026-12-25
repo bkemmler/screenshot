@@ -1,8 +1,10 @@
 """Tray icon, capture flow and step recorder."""
 import ctypes
+import json
 import os
 import platform
 import signal
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -37,6 +39,8 @@ HIDE_DELAY_MS = 200  # let a hidden editor disappear from the screen before the 
 SCROLL_WAIT_MS = 300  # F-73: after each wheel step, for the application to redraw
 SCROLL_PROBES = (1, 4, 16)  # wheel units tried until the content moves: pynput's unit differs per platform
 SCROLL_MIN_HEIGHT = 50  # logical pixels; lower regions are refused
+MONITOR_CHECK_MS = 5000  # F-85: how often Qt's screens are compared with the X server's monitors
+RESTARTED_FOR = "SCREENSHOT_RESTARTED_FOR"  # environment: the monitors a self-restart was made for
 
 
 def app_icon():
@@ -86,6 +90,35 @@ def native_scales():
     windows and clicks in points, which already are Qt's logical pixels."""
     return [(s.geometry(), 1.0 if sys.platform == "darwin" else s.devicePixelRatio())
             for s in QtGui.QGuiApplication.screens()]
+
+
+def log_screen(event, screen):
+    g = screen.geometry()
+    log.info("%s %s at %d,%d %dx%d dpr %s", event, screen.name(), g.x(), g.y(), g.width(), g.height(),
+             screen.devicePixelRatio())
+
+
+def watch_screens(app):
+    """Log all screens now and every later change that Qt reports (F-85, all platforms)."""
+    def watch(screen, event):
+        log_screen(event, screen)
+        screen.geometryChanged.connect(lambda _: log_screen("screen changed:", screen))
+
+    for s in app.screens():
+        watch(s, "screen")
+    app.screenAdded.connect(lambda s: watch(s, "screen added:"))
+    app.screenRemoved.connect(lambda s: log_screen("screen removed:", s))
+
+
+def screens_match(monitors, scales):
+    """F-85: does Qt know exactly the X server's `monitors` ([x, y, width, height] in native pixels)?
+    `scales` as from native_scales(). Mirrored monitors share one place and count once."""
+    known = [(g.x(), g.y(), g.width() * scale, g.height() * scale) for g, scale in scales]
+
+    def near(a, b):  # 2 pixels: Qt rounds the logical size at fractional scale factors
+        return all(abs(p - q) <= 2 for p, q in zip(a, b))
+    return (all(any(near(m, k) for k in known) for m in monitors)
+            and all(any(near(m, k) for m in monitors) for k in known))
 
 
 def grab(screen):
@@ -723,6 +756,89 @@ class App(QtCore.QObject):
         self.warned = []  # hotkey errors the user has seen, not repeated each time the settings close
         self.resume()
 
+        self.monitors_seen = None     # F-85: the X server's monitors at the last check, if Qt's screens differed
+        self.monitors_differ = False  # they differed twice in a row
+        self.monitors_told = None     # monitors the user was told to restart for
+        self.monitors_failed = False  # the last question to the X server failed
+        self.restarted_for = json.loads(os.environ.pop(RESTARTED_FOR, "null"))
+        self.monitor_timer = QtCore.QTimer(self, interval=MONITOR_CHECK_MS)
+        self.monitor_timer.timeout.connect(self.check_monitors)
+        if QtGui.QGuiApplication.platformName() == "xcb":
+            self.monitor_timer.start()
+
+    def check_monitors(self):
+        """F-85: Qt can miss a monitor plugged in while screenshot runs (X11, client's log of
+        2026-12-25); only a new process sees it. Restart if Qt's screens differ from the X server's
+        monitors at two checks in a row, once per arrangement, and never while something is open."""
+        try:
+            monitors = windowlist.x11_monitors()
+        except Exception:
+            if not self.monitors_failed:  # once, not every 5 seconds
+                log.exception("could not ask the X server for its monitors")
+            self.monitors_failed, self.monitors_seen, self.monitors_differ = True, None, False
+            return
+        self.monitors_failed = False
+        if monitors != self.restarted_for:
+            self.restarted_for = None
+        if not monitors or screens_match(monitors, native_scales()):  # none: all are off for a moment
+            self.monitors_seen, self.monitors_differ = None, False
+            return
+        if monitors != self.monitors_seen:  # maybe they are just being set up
+            self.monitors_seen, self.monitors_differ = monitors, False
+            return
+        if not self.monitors_differ:
+            self.monitors_differ = True
+            log.warning("monitors: the X server has %s, but Qt knows %s", monitors,
+                        [(s.name(), *s.geometry().getRect(), s.devicePixelRatio())
+                         for s in QtGui.QGuiApplication.screens()])
+        if monitors == self.restarted_for:
+            if monitors != self.monitors_told:
+                self.monitors_told = monitors
+                log.error("monitors: no (further) restart for this arrangement")
+                self.tray.showMessage("screenshot", "screenshot does not see all monitors. Please quit it and start it"
+                                      " again. Details in the log.", QtWidgets.QSystemTrayIcon.MessageIcon.Warning)
+        elif not self.busy():
+            self.restart(monitors)
+
+    def busy(self):
+        """Something a restart would take away from the user."""
+        return bool(self.selector or self.countdown or self.steps or self.scroll or self.restore_editor
+                    or self.editor.isVisible() or self.editor.ocr or self.menu.isVisible()
+                    or (self.dialog and self.dialog.isVisible()) or (self.box and self.box.isVisible()))
+
+    def restart(self, monitors):
+        """Start screenshot anew and quit. If that is impossible, this process goes on and the next
+        check tells the user."""
+        exe = autostart.program()
+        args, folder = ([exe], None) if exe else ([sys.executable, "-m", "screenshot"], Path(__file__).parent.parent)
+        env = dict(os.environ, **{RESTARTED_FOR: json.dumps(monitors)})
+        if exe:  # PyInstaller: the new process must not take this one's unpacked files and libraries for its own
+            env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+            env.pop("LD_LIBRARY_PATH", None)
+            if original := env.pop("LD_LIBRARY_PATH_ORIG", None):
+                env["LD_LIBRARY_PATH"] = original
+        log.info("restarting for the monitors %s: %s", monitors, args)
+        self.release()  # the new process reserves the same hotkeys
+        try:
+            # shortcut: --appimage-extract-and-run deletes its unpacked files when this process ends, under
+            # the new one's feet; restart there too if someone really uses it all the time
+            if "appimage_extracted_" in sys.executable:
+                raise OSError("an AppImage run with --appimage-extract-and-run cannot restart itself")
+            subprocess.Popen(args, cwd=folder, env=env, start_new_session=True)
+        except OSError:
+            log.exception("could not restart")
+            self.restarted_for = monitors
+            self.resume()
+            return
+        QtWidgets.QApplication.quit()
+
+    def tell_monitors(self):
+        """F-85: after a capture that brings the editor (back), why a monitor is still missing."""
+        if self.monitors_differ and self.restarted_for is None:
+            log.info("told the user to close the editor for the changed monitors")
+            self.tray.showMessage("screenshot", "The monitors have changed. Close the editor so that screenshot can"
+                                  " use all of them.")
+
     def resume(self):
         """Reserve the hotkeys of the settings unless they are in use: at the start, and when the
         settings dialog, which pauses them (F-82), closes."""
@@ -1064,6 +1180,7 @@ class App(QtCore.QObject):
         if self.restore_editor:
             self.restore_editor = False
             self.editor.present()
+            self.tell_monitors()
 
     def stop_steps(self):
         steps, self.steps = self.steps, None
@@ -1134,6 +1251,7 @@ class App(QtCore.QObject):
             self.tray.showMessage("screenshot", "Could not put the capture into the clipboard. Details in the log.",
                                   QtWidgets.QSystemTrayIcon.MessageIcon.Warning)
         self.open_editor(self.editor.open_capture, path, pixmap)
+        self.tell_monitors()
 
 
 class SettingsDialog(QtWidgets.QDialog):
@@ -1397,10 +1515,7 @@ def main():
     signal.signal(signal.SIGINT, signal.SIG_DFL)  # Ctrl+C in the terminal quits
     log.info("Qt %s, platform %s, frozen %s, executable %s", QtCore.qVersion(), app.platformName(),
              getattr(sys, "frozen", False), sys.executable)
-    for s in app.screens():
-        g = s.geometry()
-        log.info("screen %s at %d,%d %dx%d dpr %s", s.name(), g.x(), g.y(), g.width(), g.height(),
-                 s.devicePixelRatio())
+    watch_screens(app)
 
     if sys.platform == "linux" and os.environ.get("XDG_SESSION_TYPE") == "wayland":
         log.error("Wayland session detected, exiting")
