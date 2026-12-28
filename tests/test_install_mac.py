@@ -201,8 +201,8 @@ def test_a_killed_update_is_repaired_by_the_next_run(mac):
 def test_a_truncated_download_runs_nothing(mac):
     full = mac.script
     for end in range(0, len(full.rstrip()) - 1, 97):
-        mac.script = full[:end]
-        subprocess.run(["/bin/bash"], input=mac.script, env=mac.env, capture_output=True, text=True, timeout=20)
+        # bytes: the syntax errors of macOS' bash 3.2 are not always valid UTF-8
+        subprocess.run(["/bin/bash"], input=full[:end].encode(), env=mac.env, capture_output=True, timeout=20)
     assert not (mac.state / "calls").exists() and not list(mac.apps.iterdir())
 
 
