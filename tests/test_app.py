@@ -776,6 +776,69 @@ def test_control_window_shows_the_count_and_sits_below_right(qapp, tmp_path, mon
     a.editor.hide()
 
 
+def test_click_mark_switches_in_the_control_window(qapp, tmp_path, monkeypatch, fake_pynput):
+    """F-86: from the next image on, stored, and the number stays the number of the image."""
+    a = make_app(tmp_path, monkeypatch)
+    steps = start_steps(a)
+    steps.frame.hide()  # offscreen Qt ignores the mask
+    ring, number = steps.control.marks["ring"], steps.control.marks["number"]
+    assert ring.isChecked() and number.isChecked() and number.toolTip() == "Step number: on"
+    assert steps.control.testAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips)  # it is never the active window
+    assert all(b.focusPolicy() == Qt.FocusPolicy.NoFocus for b in (ring, number))
+
+    def shown():
+        """(ring, number) as drawn in the image of a click at 40,20 in the region; the badge is below right of it."""
+        click(50, 40)
+        img = QtGui.QImage(str(steps.folder / f"{steps.n:03}.png"))
+        return is_mark(img.pixelColor(40 - 14, 20)), any(is_mark(img.pixelColor(x, 39)) for x in range(58, 80))
+
+    def stored():
+        return json.loads(a.settings_path.read_text(encoding="utf-8"))["steps"]
+    assert shown() == (True, True)
+    QtTest.QTest.mouseClick(number, Qt.MouseButton.LeftButton)
+    assert shown() == (True, False) and stored()["number"] is False and number.toolTip() == "Step number: off"
+    steps.control.pause.click()
+    QtTest.QTest.mouseClick(ring, Qt.MouseButton.LeftButton)  # also while paused
+    steps.control.pause.click()
+    assert shown() == (False, False) and stored() == {"number": False, "ring": False}
+    drawn = []
+    monkeypatch.setattr(app_module, "draw_mark", lambda pixmap, pos, n, *switches: drawn.append((n, *switches)))
+    QtTest.QTest.mouseClick(number, Qt.MouseButton.LeftButton)
+    click(50, 40)
+    assert drawn == [(4, False, True)]  # 004.png shows 4
+    a.capture("steps")
+    a.editor.hide()
+    again = start_steps(a)
+    assert not again.control.marks["ring"].isChecked() and again.control.marks["number"].isChecked()
+    a.capture("steps")
+    a.editor.hide()
+
+
+def test_click_mark_applies_even_if_it_cannot_be_saved(qapp, tmp_path, monkeypatch, fake_pynput, caplog):
+    a = make_app(tmp_path, monkeypatch)
+    told = []
+    monkeypatch.setattr(a.tray, "showMessage", lambda *args: told.append(args[1]))
+    a.settings_path.write_text("{broken", encoding="utf-8")
+    steps = start_steps(a)
+    steps.control.marks["ring"].click()
+    assert steps.mark["ring"] is False and not steps.control.marks["ring"].isChecked()
+    assert "could not be saved" in told[-1] and "could not save the click mark" in caplog.text
+    assert a.settings_path.read_text(encoding="utf-8") == "{broken"
+    a.capture("steps")
+    a.editor.hide()
+
+
+def test_tooltip_of_the_control_window_goes_with_the_pointer(qapp, tmp_path, monkeypatch, fake_pynput):
+    a = make_app(tmp_path, monkeypatch)
+    c = start_steps(a).control
+    QtWidgets.QToolTip.showText(c.pos(), "Step number: on", c)
+    assert QtWidgets.QToolTip.isVisible()
+    QtWidgets.QApplication.sendEvent(c, QtCore.QEvent(QtCore.QEvent.Type.Leave))
+    assert not QtWidgets.QToolTip.isVisible()  # else it could be in the next image
+    a.capture("steps")
+    a.editor.hide()
+
+
 def drag(c, by):
     QtTest.QTest.mousePress(c, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(2, 2))
     # QTest.mouseMove sends no button state offscreen, so the move event is sent by hand
@@ -1142,8 +1205,10 @@ def test_steps_mark_and_folder_apply_at_once(settings_app, tmp_path, fake_pynput
     a = settings_app
     running = start_steps(a)
     assert apply(a, tmp_path, keys=dict(a.settings["hotkeys"])) == []
-    assert running.mark == {"ring": True, "number": True}  # a running recording keeps its mark
-    assert a.settings["steps"] == {"ring": False, "number": True}
+    assert running.mark == a.settings["steps"] == {"ring": False, "number": True}  # F-86: also the running recording
+    marks = running.control.marks
+    assert not marks["ring"].isChecked() and marks["ring"].toolTip() == "Ring around the click: off"
+    assert marks["number"].isChecked()
     assert a.out == a.editor.out == tmp_path / "new" and (tmp_path / "new").is_dir()
     a.capture("steps")
 

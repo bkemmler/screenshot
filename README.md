@@ -1,7 +1,7 @@
 # screenshot
 
 Screen capture tool for Linux (X11), macOS and Windows: press a hotkey, capture, annotate,
-paste. It runs in the tray and needs no installation. **Version 1.14.0**
+paste. It runs in the tray and needs no installation. **Version 1.15.0**
 
 ![The editor with a frame, an arrow, a number, a text and a blurred column; the strip of recent captures below](docs/images/editor.png)
 
@@ -251,9 +251,14 @@ single screen filled by the region there is no control window: a tray message sa
 with the Steps hotkey (the current one is shown) or the tray menu, and there is no Pause or
 Cancel for that recording. Drag its background to move it, also to another screen; a move
 onto the region or its frame is not carried out. It shows the number of click images (the
-final image is not counted) and three buttons; clicking it never makes an image, and it
+final image is not counted), two switches and three buttons; clicking it never makes an image, and it
 does not take the keyboard focus from the application you are recording.
 
+- **Ring** and **number** (the two icons; blue means on, a tooltip gives the name and state):
+  switch the ring around the click and the step number on or off, also while paused. It counts from
+  the next image on; images already taken stay as they are. The choice is saved like in the
+  [settings](#settings-dialog) and also applies to later recordings. The number is always the
+  number of the image: after switching it off for images 3 and 4, `005.png` shows 5.
 - **Pause** / **Resume**: while paused, clicks make no image, the frame turns orange and
   the button reads Resume. Numbering continues after Resume. Other captures stay blocked;
   the Steps hotkey and tray > Stop steps still stop the recording.
@@ -547,7 +552,7 @@ Tray > **Settings...** opens it. **Save** applies everything at once, without a 
 | Capture folder | Where captures and Steps folders go; **Browse...** picks a folder. Must be an absolute path (`~` is allowed); it is created if missing. The editor strip switches to the new folder. |
 | Region / Delayed region / Repeat last region / Region as text / Window / Fullscreen / Steps / Scrolling / Open editor shortcut | Click the field (or `Tab` into it) and press the keys; the first usable combination counts, `Esc` cancels. **Reset to default** brings the original one back. |
 | Countdown of Delayed region | Whole seconds, 1 to 30. |
-| Steps click mark | Ring around the click and step number, independently. A recording already running keeps its mark. |
+| Steps click mark | Ring around the click and step number, independently. A running recording uses them from its next image on; they can also be switched in its [control window](#steps). |
 | Autostart | Start screenshot when you log in, see [Autostart](#autostart). |
 
 Which keys work as a shortcut:
@@ -700,7 +705,7 @@ in, unplugged or changed while screenshot runs, on Linux every self-restart for 
 monitors with the reason (the monitors of the X server and those Qt knows), every grab with the
 pixmap size, scale factor and a hint whether the image is blank, every capture with file
 name, the number of windows found for window capture, Steps start (region, folder) and
-stop (image count), every step with click position and how many milliseconds after the
+stop (image count), ring or number switched during a recording, every step with click position and how many milliseconds after the
 press the image was taken, every editor save with file name, every drag from the strip with
 the file names, the number of suggested redactions, every Open editor command
 (also when it is ignored) and strip size change, every change of hotkeys,
@@ -805,7 +810,7 @@ simulated mouse and keyboard input, window hit-testing and the X11 window list a
 fake display, native-to-logical coordinate mapping, the Steps folder, numbering, click
 mark and recording flow with a faked click listener (including the control window: its
 placement on all four sides, on another screen or not at all, refused drags onto the
-region, clicks on it, Pause/Resume, Stop, and Cancel deleting only the recording's own
+region, clicks on it, switching ring and number, Pause/Resume, Stop, and Cancel deleting only the recording's own
 folder), the scrolling capture (joining synthetic images with and without overlap, fixed
 bars, the height limit and HiDPI; the flow with a faked wheel, pointer and `Esc` listener:
 step size, the end, stopping by `Esc`, hotkey and click, mouse moves that only put the pointer

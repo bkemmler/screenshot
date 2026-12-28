@@ -12,7 +12,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import VERSION, autostart, windowlist
-from .editor import Editor, enlarged
+from .editor import Editor, enlarged, toolbar_icon
 from . import core
 from .core import (DELAYS, LABELS, Stitcher, config_dir, control_pos, crop, default_settings, draw_mark, load_settings,
                    log, logical_rect, make_steps_dir, remove_steps_dir, save_png, save_step, setup_logging,
@@ -401,7 +401,7 @@ class Frame(QtWidgets.QWidget):
 
 
 class ControlWindow(QtWidgets.QWidget):
-    """Steps control window (F-18): image count, Pause/Resume, Stop, Cancel. Stays on top and
+    """Steps control window (F-18): image count, click mark (F-86), Pause/Resume, Stop, Cancel. Stays on top and
     never takes the keyboard focus (X11: WM_HINTS input false, Windows: WS_EX_NOACTIVATE,
     macOS: a non-activating panel), so typing keeps going to the recorded application.
     Frameless, so it is moved by dragging its background, never onto the region or its frame.
@@ -413,6 +413,7 @@ class ControlWindow(QtWidgets.QWidget):
                          | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)  # tool windows hide with an inactive app
+        self.setAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips)  # this window is never the active one
         self.drag = None
         self.keep_out = rect.adjusted(-BORDER, -BORDER, BORDER, BORDER)  # region and frame (F-18)
         self.label = QtWidgets.QLabel()
@@ -421,7 +422,15 @@ class ControlWindow(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout(self)
         row.setContentsMargins(8, 4, 4, 4)
         row.addWidget(self.label)
-        for b in (self.pause, self.stop, self.cancel):
+        self.marks = {}  # F-86, keys as in settings["steps"]
+        for key, name, icon in (("ring", "Ring around the click", "Click ring"), ("number", "Step number", "Number")):
+            b = self.marks[key] = QtWidgets.QToolButton(checkable=True, accessibleName=name)
+            b.setIcon(toolbar_icon(icon, self.palette()))
+            b.setIconSize(QtCore.QSize(20, 20))
+            b.setStyleSheet("QToolButton { border: 1px solid transparent; border-radius: 4px; padding: 3px; }"
+                            " QToolButton:hover { border-color: palette(mid); }"
+                            " QToolButton:checked { border-color: #0078d4; background: rgba(0, 120, 212, 70); }")
+        for b in (*self.marks.values(), self.pause, self.stop, self.cancel):
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             row.addWidget(b)
         self.setToolTip("Steps recording: drag here to move")
@@ -430,6 +439,18 @@ class ControlWindow(QtWidgets.QWidget):
 
     def show_count(self, n):
         self.label.setText(f"{n} image{'' if n == 1 else 's'}")
+
+    def show_mark(self, mark):
+        """F-86: the state of ring and number, {"ring": bool, "number": bool}."""
+        for key, b in self.marks.items():
+            b.setChecked(mark[key])
+            b.setToolTip(f"{b.accessibleName()}: {'on' if mark[key] else 'off'}")
+
+    def leaveEvent(self, _):
+        """A tooltip can reach into the region, and Qt lets it stay for 300 ms: long enough for the next step."""
+        for w in QtWidgets.QApplication.topLevelWidgets():
+            if w.inherits("QTipLabel"):
+                w.close()
 
     def paintEvent(self, _):
         p = QtGui.QPainter(self)
@@ -454,7 +475,8 @@ class ControlWindow(QtWidgets.QWidget):
 class StepsRecorder(QtCore.QObject):
     """Step recording of the logical rect `sel` on `screen` (F-10 to F-16): every left or right
     click inside it saves a marked image of the region; stop() saves a final unmarked one.
-    Clicks come from a pynput listener thread through the queued signal `clicked`."""
+    Clicks come from a pynput listener thread through the queued signal `clicked`.
+    `mark` is the dict of the settings itself, so a change there counts from the next image on (F-86)."""
     clicked = QtCore.Signal(float, float, float)  # native x, y, time.monotonic() of the press
     problem = QtCore.Signal(str)  # user-readable message
 
@@ -470,6 +492,7 @@ class StepsRecorder(QtCore.QObject):
         self.folder = make_steps_dir(out)
         self.frame = Frame(self.rect)
         self.control = ControlWindow(self.rect)
+        self.control.show_mark(mark)
         others = [s.availableGeometry() for s in QtGui.QGuiApplication.screens() if s is not screen]
         pos = control_pos(self.rect, self.control.size(), screen.availableGeometry(), BORDER, others)
         if pos is None:  # F-18: never in an image, so it stays hidden for good; App tells the user
@@ -954,7 +977,9 @@ class App(QtCore.QObject):
         self.out = self.editor.out = out
         self.settings["capture_dir"] = capture_dir
         self.settings["delay"] = delay
-        self.settings["steps"] = dict(steps)  # a new dict: a running recording keeps its mark
+        self.settings["steps"].update(steps)  # in place: a running recording uses this dict (F-86)
+        if self.steps is not None:
+            self.steps.control.show_mark(self.settings["steps"])
         if self.editor.isVisible():
             self.editor.refresh_strip()  # F-26 lists the new folder
         errors += self.set_autostart(autostart_on)
@@ -1169,11 +1194,25 @@ class App(QtCore.QObject):
         self.steps.problem.connect(self.warn)
         self.steps.control.stop.clicked.connect(self.stop_steps)
         self.steps.control.cancel.clicked.connect(self.cancel_steps)
+        for key, button in self.steps.control.marks.items():
+            button.clicked.connect(lambda on, k=key: self.set_mark(k, on))
         self.update_menu()
         if self.steps.control.isHidden():  # F-18: no place outside the region on any screen
             log.info("steps: told the user to stop with %s or the tray menu", self.settings["hotkeys"]["steps"])
             self.tray.showMessage("screenshot", "The region leaves no room for the Steps control window. Stop the"
                                   f" recording with {self.settings['hotkeys']['steps']} or the tray menu.")
+
+    def set_mark(self, key, on):
+        """F-86: `ring` or `number` switched in the control window: from the next image on, and stored."""
+        self.settings["steps"][key] = on
+        self.steps.control.show_mark(self.settings["steps"])
+        log.info("steps: %s switched %s after %d images", key, "on" if on else "off", self.steps.n)
+        try:
+            update_settings(self.settings_path, {"steps": {key: on}})
+        except (OSError, ValueError):
+            log.exception("could not save the click mark in %s", self.settings_path)
+            self.tray.showMessage("screenshot", "The click mark applies until screenshot quits, but could not be"
+                                  " saved. Details in the log.", QtWidgets.QSystemTrayIcon.MessageIcon.Warning)
 
     def editor_back(self):
         """A capture that was cancelled or failed brings back the editor it hid (F-06)."""

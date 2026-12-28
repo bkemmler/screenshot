@@ -102,6 +102,8 @@ ICONS = {
     # F-69: the strip entries that page, drawn at thumbnail size
     "Older captures": [("fill", 8, 4, 18, 12, 8, 20)],
     "Newer captures": "Older captures",
+    # F-86: the Steps control window, next to "Number": a ring with the pointer at its centre
+    "Click ring": [("circle", 10, 10, 8), ("fill", 10, 9, 10, 20.5, 12.8, 18.2, 14.8, 22.3, 16.8, 21.3, 14.8, 17.3, 18.3, 17)],
 }
 
 
