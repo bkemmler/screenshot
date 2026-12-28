@@ -1,5 +1,6 @@
-# Builds one portable file per platform with PyInstaller: a zip for macOS and Windows,
-# an AppImage for Linux (screenshot_vX.Y.Z_linux_amd64.AppImage, made with a pinned appimagetool).
+# Builds one file per platform with PyInstaller: a disk image for macOS (install-mac.sh downloads it
+# by its name, screenshot_vX.Y.Z_macos.dmg), a zip for Windows and an AppImage for Linux
+# (screenshot_vX.Y.Z_linux_amd64.AppImage, made with a pinned appimagetool).
 # Tag push vX.Y.Z (must equal VERSION): the three files are attached to a GitHub Release.
 # Manual run (Actions > release > Run workflow): they are only kept as workflow artifacts.
 name: release
@@ -35,6 +36,8 @@ jobs:
           # not ZIP: Info-ZIP's zip reads $ZIP and $ZIPOPT as default options
           if [[ "$RUNNER_OS" == Linux ]]; then
             echo "ZIP_NAME=screenshot_v${version}_linux_amd64.AppImage" >> "$GITHUB_ENV"
+          elif [[ "$RUNNER_OS" == macOS ]]; then
+            echo "ZIP_NAME=screenshot_v${version}_macos.dmg" >> "$GITHUB_ENV"
           else
             echo "ZIP_NAME=screenshot_v${version}_${{ matrix.name }}.zip" >> "$GITHUB_ENV"
           fi
@@ -82,10 +85,22 @@ jobs:
         run: |
           uv run pytest -q -s tests/frozen_check.py -k 'starts or recognises'
           pkill -x screenshot || true  # the kill in the test hits the runtime, maybe not the extracted app
-      - name: Zip (macOS)
+      - name: Disk image (macOS)
         if: runner.os == 'macOS'
-        # ditto keeps symlinks and the ad-hoc signature intact; a plain zip breaks the .app
-        run: ditto -c -k --keepParent dist/screenshot.app "$ZIP_NAME"
+        run: |
+          mkdir dmg
+          ditto dist/screenshot.app dmg/screenshot.app  # keeps symlinks and the ad-hoc signature intact
+          ln -s /Applications dmg/Applications
+          for try in 1 2 3; do  # hdiutil now and then fails with "Resource busy" on the runners
+            hdiutil create -volname screenshot -srcfolder dmg -format UDZO -ov "$ZIP_NAME" && break
+            sleep 10
+          done
+          hdiutil verify "$ZIP_NAME"
+      - name: Test of the disk image with install-mac.sh (macOS)
+        if: runner.os == 'macOS'
+        env:
+          SCREENSHOT_DMG: ${{ github.workspace }}/${{ env.ZIP_NAME }}
+        run: uv run pytest -q -s tests/install_mac_check.py
       - name: Zip (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -94,7 +109,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           path: ${{ env.ZIP_NAME }}
-          archive: false  # the zip itself, not a zip in a zip
+          archive: false  # the file itself, not packed into a zip
           if-no-files-found: error
 
   release:
@@ -108,13 +123,14 @@ jobs:
         with:
           path: zips
           merge-multiple: true
-          skip-decompress: true  # the artifacts are our zips: keep them, do not unpack them
+          skip-decompress: true  # the artifacts are our files: keep the zip, do not unpack it
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           find zips -type f
-          test "$(find zips -name 'screenshot_v*.zip' | wc -l)" -eq 2  # macOS, Windows
+          test "$(find zips -name 'screenshot_v*_windows.zip' | wc -l)" -eq 1
+          test "$(find zips -name 'screenshot_v*_macos.dmg' | wc -l)" -eq 1
           test "$(find zips -name 'screenshot_v*.AppImage' | wc -l)" -eq 1  # Linux
-          gh release create "$GITHUB_REF_NAME" $(find zips -name 'screenshot_v*.zip' -o -name 'screenshot_v*.AppImage') \
+          gh release create "$GITHUB_REF_NAME" $(find zips -type f -name 'screenshot_v*') \
             --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes

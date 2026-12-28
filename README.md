@@ -1,7 +1,7 @@
 # screenshot
 
 Screen capture tool for Linux (X11), macOS and Windows: press a hotkey, capture, annotate,
-paste. It runs in the tray and needs no installation. **Version 1.15.0**
+paste. It runs in the tray and needs no installation. **Version 1.16.0**
 
 ![The editor with a frame, an arrow, a number, a text and a blurred column; the strip of recent captures below](docs/images/editor.png)
 
@@ -54,11 +54,12 @@ when it stops. `Ctrl+Alt+E` opens the editor at any time.
 ## Download and start
 
 Each release has one file per platform: `screenshot_vX.Y.Z_linux_amd64.AppImage`,
-`screenshot_vX.Y.Z_macos.zip`, `screenshot_vX.Y.Z_windows.zip`. Put it anywhere (no
-installation, no admin rights; unpack the zips) and start the program. It runs as a tray icon (Windows: notification area, macOS: menu bar, no Dock icon).
-The builds are **not signed**, so each system asks once for confirmation.
+`screenshot_vX.Y.Z_macos.dmg` (a zip up to 1.15.0), `screenshot_vX.Y.Z_windows.zip`. On Linux and Windows put it
+anywhere (no installation, no admin rights; unpack the zip) and start the program; on a Mac
+[one command](#macos) installs it. It runs as a tray icon (Windows: notification area, macOS: menu bar, no Dock icon).
+The builds are **not signed**, so Windows, and macOS after a download in the browser, ask for confirmation.
 
-**Windows**
+### Windows
 
 1. Unpack the zip, open the folder `screenshot`, double-click `screenshot.exe`.
 2. SmartScreen shows "Windows protected your PC": click **More info**, then **Run anyway**.
@@ -67,10 +68,36 @@ The builds are **not signed**, so each system asks once for confirmation.
 3. A company-managed PC may block unsigned programs completely (AppLocker, Defender
    policies). Then nothing starts, or an error names the policy; report the message.
 
-**macOS** (Apple Silicon, macOS 15 Sequoia or newer; the bundled Tesseract needs macOS 15)
+### macOS
+
+Apple Silicon, macOS 15 Sequoia or newer (the bundled Tesseract needs macOS 15).
+
+**Install or update with one command** (recommended), in the Terminal of the Mac:
+
+```text
+curl -fsSL https://raw.githubusercontent.com/bkemmler/screenshot/main/install-mac.sh | bash
+```
+
+[`install-mac.sh`](install-mac.sh) downloads the latest release, checks it (signature intact, bundle
+identifier, version), puts `screenshot.app` into `/Applications` and starts it. macOS does not block
+the first start, because only browsers mark a download as quarantined; Gatekeeper stays on. Then
+allow the [permissions](#macos-permissions).
+
+- Run the same command to **update**. If the latest version is already installed, it says so and changes nothing.
+- A running screenshot is quit like with **Quit**, so the editor saves open annotations. Stop a
+  Steps recording first, it would lose its final image. If screenshot does not quit, the script stops and asks you to do it.
+- **After an update macOS asks for all permissions again** (Screen Recording, Accessibility, Input
+  Monitoring): the build is signed ad hoc, so macOS ties them to one build. The script removes the
+  outdated entries, so that the switches in System Settings show the truth.
+- If a step fails, the installed version stays. If macOS refuses to replace the app, allow your
+  terminal program in System Settings > Privacy & Security > **App Management** and run the command again.
+- No `sudo`: your account needs write access to `/Applications`. Captures, settings and autostart are not touched.
+- It only looks at `/Applications`. Delete a copy of `screenshot.app` elsewhere, and if you used one
+  before, remove its permissions first (see the box below).
+- The output is also in `~/Library/Logs/screenshot-install.log`.
 
 > [!IMPORTANT]
-> **Remove the macOS permissions** (after an update, when macOS asks again although the switch is
+> **Remove the macOS permissions** (after an update by hand, when macOS asks again although the switch is
 > on, or before you delete the app): quit screenshot, then run this in the Terminal of the Mac:
 >
 > ```text
@@ -81,31 +108,20 @@ The builds are **not signed**, so each system asks once for confirmation.
 > `screenshot.app` is still on the Mac; after the app is deleted, it can fail. By hand: System
 > Settings > Privacy & Security > **Screen & System Audio Recording**, **Accessibility** and **Input
 > Monitoring**, select `screenshot` in each list and click **−**. To use screenshot again, start
-> it and allow the permissions anew (step 4).
+> it and allow the [permissions](#macos-permissions) anew.
 
-1. Unpack the zip (double-click) and move `screenshot.app` to `Applications` or anywhere else.
+**Install or update by hand** (the second way):
+
+1. Open the `.dmg` (double-click) and drag `screenshot.app` onto `Applications`. For an update quit
+   screenshot first.
 2. First start: right-click `screenshot.app` > **Open** > **Open**. On macOS 15 and later
    this may only show a warning; then open System Settings > Privacy & Security, scroll
    down and click **Open Anyway** next to the message about `screenshot`.
 3. If macOS says the app "is damaged", remove the download quarantine in Terminal:
    `xattr -dr com.apple.quarantine /path/to/screenshot.app`
-4. **Permissions:** if one is missing, a window at the start lists all three. Click **Allow...**
-   next to each missing one and switch screenshot on in System Settings > Privacy & Security;
-   when all are on, click **Quit screenshot** and start it again.
-
-   | Permission | Needed for | Without it |
-   |---|---|---|
-   | Screen Recording (macOS 15+: "Screen & System Audio Recording") | all captures | captures show only the desktop background |
-   | Accessibility | Scrolling (sends mouse wheel steps) | a message, only the visible region is saved |
-   | Input Monitoring | Steps (sees your clicks), and stopping Scrolling with `Esc` or a click | Steps makes no images and warns after about 1.5 seconds |
-
-   macOS may offer to restart screenshot after you allowed Screen Recording; accept, the window
-   comes back for the others. If you do not use Steps and Scrolling, click **Later**: without
-   Screen Recording the window still comes at every start, for the other two only again with the
-   next version. macOS lets only you switch a permission on, no program can do it itself.
-5. **After an update** the permissions may be missing again, because the build is not signed. The
+4. **After an update** the permissions may be missing again, because the build is not signed. The
    window at the start then shows it; see the next point if the switches are already on.
-6. **After an update macOS asks again although the switch is on:** the build is signed ad
+5. **After an update macOS asks again although the switch is on:** the build is signed ad
    hoc, so macOS ties each permission to one build; the switch shown belongs to the old one.
    Remove the stale entries as in the box above and allow again. Or let a script do all steps:
    [`tools/macos-reset-permissions.sh`](tools/macos-reset-permissions.sh) in the Terminal of
@@ -114,7 +130,26 @@ The builds are **not signed**, so each system asks once for confirmation.
    `one.mqc.screenshot` with `tccutil`, warns if several copies of the app exist, and starts
    it again; then allow when asked, quit screenshot and start it once more.
 
-**Linux** (X11 only; under Wayland the program shows a message and exits)
+#### macOS permissions
+
+If one is missing, a window at the start lists all three. Click **Allow...**
+next to each missing one and switch screenshot on in System Settings > Privacy & Security;
+when all are on, click **Quit screenshot** and start it again.
+
+| Permission | Needed for | Without it |
+|---|---|---|
+| Screen Recording (macOS 15+: "Screen & System Audio Recording") | all captures | captures show only the desktop background |
+| Accessibility | Scrolling (sends mouse wheel steps) | a message, only the visible region is saved |
+| Input Monitoring | Steps (sees your clicks), and stopping Scrolling with `Esc` or a click | Steps makes no images and warns after about 1.5 seconds |
+
+macOS may offer to restart screenshot after you allowed Screen Recording; accept, the window
+comes back for the others. If you do not use Steps and Scrolling, click **Later**: without
+Screen Recording the window still comes at every start, for the other two only again with the
+next version. macOS lets only you switch a permission on, no program can do it itself.
+
+### Linux
+
+X11 only; under Wayland the program shows a message and exits.
 
 One file, x86-64 only. Put it anywhere, e.g. `~/apps/screenshot.AppImage`, then:
 
@@ -718,7 +753,8 @@ When reporting a problem, send this file.
 
 GitHub Actions (`.github/workflows/release.yml`) builds on Ubuntu, macOS and Windows: tests,
 PyInstaller build (`screenshot.spec`, one folder; macOS a `.app`), a start test of the
-built program, then the zip (macOS, Windows) or, on Linux, an AppImage: the build folder
+built program, then the zip (Windows), the disk image (macOS, tested with the real `install-mac.sh`
+on the build machine: first installation, already current, update) or, on Linux, an AppImage: the build folder
 plus `AppRun`, `screenshot.desktop` and the icon (rendered from `app_icon()` during the
 build), packed by appimagetool 1.9.1 (download pinned and checked by SHA-256), followed by a
 start test of the AppImage itself.
@@ -731,7 +767,8 @@ start test of the AppImage itself.
   git push origin v1.3.0
   ```
 
-  The two zips and the AppImage appear under Releases.
+  The zip, the disk image and the AppImage appear under Releases. `install-mac.sh` finds the
+  disk image by its name, so do not rename it; the script itself is read from `main`.
 - **Test build without a release:** GitHub > Actions > release > Run workflow. The files are
   attached to the workflow run as artifacts (kept 90 days at most).
 
@@ -831,7 +868,8 @@ up to the start of the drag, not the drop into a real program), the settings dia
 rules of all three platforms, pause while it is open, Save, Cancel, fallback when one is taken,
 keeping unknown settings keys, broken files), releasing hotkeys on all three platforms, and
 the autostart entries of all three platforms (written into a temporary folder or a fake
-registry). Real captures, the tray icon, real hotkeys, the real window lists, real click
+registry), and `install-mac.sh` with stand-ins for the macOS commands (installation, update, every
+failing step, interruption, a broken download). Real captures, the tray icon, real hotkeys, the real window lists, real click
 listening and a real login with autostart are checked by hand.
 
 ## README pictures
