@@ -783,7 +783,8 @@ class App(QtCore.QObject):
         icon = app_icon()
         QtWidgets.QApplication.setWindowIcon(icon)  # editor and dialogs
         self.tray = QtWidgets.QSystemTrayIcon(icon)
-        self.tray.setContextMenu(menu)
+        if sys.platform != "darwin":  # there macOS would open it on every click, see tray_activated
+            self.tray.setContextMenu(menu)
         self.tray.setToolTip(f"screenshot {VERSION}")
         # F-45: same delay as a menu entry; a second click of a double click restarts it, so one capture
         self.tray_click = QtCore.QTimer(self, singleShot=True, interval=MENU_DELAY_MS)
@@ -899,8 +900,16 @@ class App(QtCore.QObject):
 
     def tray_activated(self, reason):
         """F-45: a left click on the tray icon starts a region capture. Double and middle click do
-        nothing; on macOS every click opens the menu, so the click is not used there."""
-        if reason == QtWidgets.QSystemTrayIcon.ActivationReason.Trigger and sys.platform != "darwin":
+        nothing. On macOS the menu is opened here, by a right click or Ctrl+click."""
+        reasons = QtWidgets.QSystemTrayIcon.ActivationReason
+        if sys.platform == "darwin" and (reason == reasons.Context or reason == reasons.Trigger and
+                                         QtGui.QGuiApplication.queryKeyboardModifiers()
+                                         & Qt.KeyboardModifier.MetaModifier):  # Qt's name for Ctrl on a Mac
+            log.info("tray icon: menu opened")
+            self.tray_click.stop()
+            # at the pointer: the icon is in the menu bar of every screen, Qt knows the place of one
+            QtCore.QTimer.singleShot(0, lambda: self.menu.popup(QtGui.QCursor.pos()))
+        elif reason == reasons.Trigger:
             log.info("tray icon clicked")
             self.tray_click.start()
 

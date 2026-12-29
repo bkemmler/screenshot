@@ -1039,10 +1039,30 @@ def test_tray_left_click_starts_one_region_capture(qapp, tmp_path, monkeypatch, 
     assert a.selector is None and caplog.text.count("capture requested") == 1
 
 
-def test_tray_click_does_nothing_on_macos(qapp, tmp_path, monkeypatch):
+def test_tray_clicks_on_macos(qapp, tmp_path, monkeypatch):
+    """Left click: region, as elsewhere; the menu comes with a right click or Ctrl+click."""
     a = make_app(tmp_path, monkeypatch)
-    tray(a, Reason.Trigger, platform="darwin")
-    assert a.selector is None
+    assert (a.tray.contextMenu() is None) == (sys.platform == "darwin")  # macOS would open it on every click
+    opened = []
+    monkeypatch.setattr(a.menu, "popup", opened.append)
+    tray(a, Reason.Context, platform="darwin")
+    with monkeypatch.context() as m:
+        m.setattr(app_module.QtGui.QGuiApplication, "queryKeyboardModifiers",
+                  staticmethod(lambda: Qt.KeyboardModifier.MetaModifier))
+        tray(a, Reason.Trigger, platform="darwin")
+    assert len(opened) == 2 and a.selector is None
+    tray(a, Reason.MiddleClick, platform="darwin")
+    assert len(opened) == 2 and a.selector is None
+    tray(a, Reason.Trigger, Reason.DoubleClick, platform="darwin")
+    assert len(opened) == 2 and isinstance(a.selector, app_module.RegionSelector)
+    QtTest.QTest.keyClick(a.selector, Qt.Key.Key_Escape)
+
+
+def test_no_menu_is_attached_to_the_icon_on_macos(qapp, tmp_path, monkeypatch):
+    attached = []
+    monkeypatch.setattr(app_module.QtWidgets.QSystemTrayIcon, "setContextMenu", lambda self, menu: attached.append(menu))
+    make_app(tmp_path, monkeypatch)
+    assert len(attached) == (0 if sys.platform == "darwin" else 1)
 
 
 def test_tray_click_is_ignored_during_a_recording(qapp, tmp_path, monkeypatch, fake_pynput, caplog):

@@ -1,7 +1,7 @@
 # screenshot
 
 Screen capture tool for Linux (X11), macOS and Windows: press a hotkey, capture, annotate,
-paste. It runs in the tray and needs no installation. **Version 1.16.1**
+paste. It runs in the tray and needs no installation. **Version 1.17.0**
 
 ![The editor with a frame, an arrow, a number, a text and a blurred column; the strip of recent captures below](docs/images/editor.png)
 
@@ -185,8 +185,7 @@ Region, Delayed region, Repeat last region, Region as text, Window, Fullscreen, 
 its current hotkey, then Settings..., the version number and Quit. The program keeps running in the
 background until you choose Quit (or press `Ctrl+C` in the terminal). A left click on the
 tray icon starts Region, as the menu entry does (about 0.4 s later; a double click starts
-it only once, a middle click does nothing). On macOS a click on the menu bar icon only opens the menu,
-as usual there. Autostart is not
+it only once, a middle click does nothing); a right click opens the menu, on macOS also `Ctrl`+click. Autostart is not
 offered when running from source, see [Autostart](#autostart).
 
 ## Hotkeys
