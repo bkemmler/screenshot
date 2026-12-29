@@ -126,6 +126,29 @@ def test_update_of_a_running_app(mac):
         < order.index("tccutil") < order.index("open")
 
 
+def test_without_write_access_it_uses_the_folder_of_the_user(mac):
+    """The client's Mac: no administrator. Later updates stay there, also with write access."""
+    own = mac.home / "Applications"
+    mac.apps.chmod(0o555)
+    code, out = mac.run()
+    mac.apps.chmod(0o755)
+    assert code == 0 and f"no write access to {mac.apps}, using {own}" in out, out
+    mac.app = own / "screenshot.app"
+    assert mac.version() == "1.16.0" and mac.calls("tccutil") == [] and mac.calls("open") == [f"open {mac.app}"]
+    code, out = mac.run(LATEST=f"{REPO}/releases/tag/v1.17.0", NEW_VERSION="1.17.0")
+    assert code == 0 and mac.version() == "1.17.0" and len(mac.calls("tccutil")) == 3, out
+    assert [p.name for p in own.iterdir()] == ["screenshot.app"] and not list(mac.apps.iterdir())
+
+
+def test_no_second_copy_beside_one_it_may_not_change(mac):
+    mac.install_old()
+    mac.apps.chmod(0o555)
+    code, out = mac.run()
+    mac.apps.chmod(0o755)
+    assert code == 1 and "Ask an administrator" in out and mac.version() == "1.15.0"
+    assert not (mac.home / "Applications").exists() and not (mac.state / "calls").read_text().count("curl")
+
+
 def test_already_current(mac):
     mac.install_old(version="1.16.0")
     (mac.state / "running").touch()

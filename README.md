@@ -91,8 +91,11 @@ allow the [permissions](#macos-permissions).
   outdated entries, so that the switches in System Settings show the truth.
 - If a step fails, the installed version stays. If macOS refuses to replace the app, allow your
   terminal program in System Settings > Privacy & Security > **App Management** and run the command again.
-- No `sudo`: your account needs write access to `/Applications`. Captures, settings and autostart are not touched.
-- It only looks at `/Applications`. Delete a copy of `screenshot.app` elsewhere, and if you used one
+- No admin rights and no `sudo`: if your account may not write to `/Applications`, the app goes into your own
+  `~/Applications` (Finder: your home folder > Applications) and is updated there from then on. If a copy
+  you may not change is already in `/Applications`, the script stops; an administrator has to delete that one first.
+- Captures, settings and autostart are not touched.
+- It only looks at these two folders. Delete a copy of `screenshot.app` elsewhere, and if you used one
   before, remove its permissions first (see the box below).
 - The output is also in `~/Library/Logs/screenshot-install.log`.
 
@@ -112,8 +115,8 @@ allow the [permissions](#macos-permissions).
 
 **Install or update by hand** (the second way):
 
-1. Open the `.dmg` (double-click) and drag `screenshot.app` onto `Applications`. For an update quit
-   screenshot first.
+1. Open the `.dmg` (double-click) and drag `screenshot.app` onto `Applications` (without admin
+   rights: into a folder of your own). For an update quit screenshot first.
 2. First start: right-click `screenshot.app` > **Open** > **Open**. On macOS 15 and later
    this may only show a warning; then open System Settings > Privacy & Security, scroll
    down and click **Open Anyway** next to the message about `screenshot`.

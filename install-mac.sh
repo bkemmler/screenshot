@@ -7,11 +7,13 @@
 #          with com.apple.quarantine, and macOS then blocks the first start; curl does not. Gatekeeper
 #          itself stays on, and nothing here needs or accepts sudo.
 # Does:    downloads the .dmg, checks the app (signature, bundle identifier, version), quits a running
-#          screenshot, replaces /Applications/screenshot.app, resets its macOS permissions after an
+#          screenshot, replaces the installed screenshot.app, resets its macOS permissions after an
 #          update and starts it. If a step fails, the installed version stays.
 #          Captures, settings and the autostart entry are never touched.
 # Output:  terminal and ~/Library/Logs/screenshot-install.log; exit code 0 = done, 1 = error.
-# Needs:   Apple Silicon, macOS 15 or newer, write access to /Applications. Runs with bash 3.2.
+# Where:   /Applications; without write access there (no administrator), or if screenshot.app is
+#          already there, the user's own ~/Applications.
+# Needs:   Apple Silicon, macOS 15 or newer. Runs with bash 3.2.
 #
 # Everything is in functions and starts in the last line, so a broken download runs nothing.
 set -u -o pipefail
@@ -19,10 +21,10 @@ set -u -o pipefail
 REPO="https://github.com/bkemmler/screenshot"
 BUNDLE_ID="one.mqc.screenshot"
 PROCESS="screenshot"
-APPS="/Applications"
-APP="$APPS/screenshot.app"
-NEW="$APPS/.screenshot.app.new"  # in the same folder, so that putting it in place is a mere rename
-OLD="$APPS/.screenshot.app.old"
+APPS="/Applications"  # or ~/Applications, see choose_folder, which also sets the next three
+APP=""
+NEW=""
+OLD=""
 LOG="$HOME/Library/Logs/screenshot-install.log"
 TMP=""
 MOUNT=""
@@ -57,6 +59,22 @@ cleanup() {
     [ -z "$TMP" ] || rm -rf "$TMP"
 }
 
+# One copy only: an app that is already installed is updated where it is.
+choose_folder() {
+    local own="$HOME/Applications"
+    if [ ! -e "$APPS/screenshot.app" ] && { [ ! -w "$APPS" ] || [ -d "$own/screenshot.app" ]; }; then
+        [ -w "$APPS" ] || say "NOTE: no write access to $APPS, using $own instead."
+        APPS="$own"
+        mkdir -p "$APPS" && [ -w "$APPS" ] || fail "no write access to $APPS either."
+    elif [ ! -w "$APPS" ]; then
+        fail "screenshot.app is in $APPS, but this account may not change it there. Ask an administrator to" \
+             "delete it, then run this command again: it installs into $own."
+    fi
+    APP="$APPS/screenshot.app"
+    NEW="$APPS/.screenshot.app.new"  # in the same folder, so that putting it in place is a mere rename
+    OLD="$APPS/.screenshot.app.old"
+}
+
 quit_app() {
     local error _
     running || return 0
@@ -82,7 +100,7 @@ install() {
     major=$(sw_vers -productVersion)
     major=${major%%.*}
     [ "$major" -ge 15 ] 2>/dev/null || fail "screenshot needs macOS 15 or newer."
-    [ -w "$APPS" ] || fail "no write access to $APPS. Use an account that may administer this Mac."
+    choose_folder
 
     trap cleanup EXIT
     if [ -d "$OLD" ] && [ ! -e "$APP" ]; then  # an earlier run was killed between the two renames
