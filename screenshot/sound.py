@@ -1,4 +1,5 @@
 """Sound for a video recording (F-89): the only module that uses capture_system_or_process_audio."""
+import sys
 import threading
 import time
 
@@ -14,7 +15,10 @@ def open_stream(names):
     macOS asks for the permission here and waits for the answer."""
     import capture_system_or_process_audio as cap  # only when it is needed
     make = {"microphone": cap.microphone, "system": cap.default_output}  # both follow the system's default device
-    return cap.capture([make[n]() for n in names], output_converter=cap.OutputConverter(RATE, 2, "i16"),
+    # Not the package's PipeWire way: 1.4.2 asks PipeWire for 24 bit in 32 (0x107) where it means 16 bit (0x103),
+    # which made noise of every microphone that is not 32 bit float. PipeWire answers PulseAudio clients too.
+    backend = "pulseaudio" if sys.platform == "linux" else None
+    return cap.capture([make[n](backend=backend) for n in names], output_converter=cap.OutputConverter(RATE, 2, "i16"),
                        silence_on_idle=True, request_permissions=True)
 
 

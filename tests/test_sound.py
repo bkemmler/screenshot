@@ -255,6 +255,17 @@ def test_cancel_before_start_closes_the_microphone(desk, devices):  # noqa: F811
     assert devices.streams[0].stopped and gc.isenabled() and not video.path.exists()
 
 
+@pytest.mark.parametrize("platform, backend", [("linux", "PULSEAUDIO"), ("darwin", None), ("win32", None)])
+def test_linux_does_not_use_the_pipewire_way(monkeypatch, platform, backend):
+    """That one made noise of a 16 bit microphone, see open_stream()."""
+    import capture_system_or_process_audio as cap
+    asked = []
+    monkeypatch.setattr(sound_module.sys, "platform", platform)
+    monkeypatch.setattr(cap, "capture", lambda targets, **options: asked.extend(targets))
+    sound_module.open_stream(("microphone", "system"))
+    assert [t.backend and t.backend.name for t in asked] == [backend, backend]
+
+
 def test_the_package_has_what_open_stream_uses():
     """Without a sound server the capture itself fails, but every name and argument must be right."""
     import capture_system_or_process_audio as cap

@@ -1,7 +1,7 @@
 # screenshot
 
 Screen capture tool for Linux (X11), macOS and Windows: press a hotkey, capture, annotate,
-paste. It runs in the tray and needs no installation. **Version 1.19.0**
+paste. It runs in the tray and needs no installation. **Version 1.19.1**
 
 ![The editor with a frame, an arrow, a number, a text and a blurred column; the strip of recent captures below](docs/images/editor.png)
 
@@ -343,7 +343,8 @@ Video records one region as a film, with sound if you want:
   there. screenshot uses the standard microphone and the standard output of the system, also when you
   change them meanwhile. A device is open only while its switch is on. If one cannot be opened, is not
   allowed or is unplugged without a replacement, its switch goes off, a tray message says so and the
-  video goes on. Linux needs PipeWire 0.3.65 or PulseAudio 15 or newer, which desktops have. On macOS a refused
+  video goes on. Linux needs PulseAudio 15 or newer, or PipeWire with its PulseAudio service
+  (`pipewire-pulse`), and `libpulse`, which desktops have. On macOS a refused
   permission for the system sound can also show itself as silence, without a message.
 - **Format:** MP4 with H.264 and AAC, in full resolution (one pixel less in width or height if it is odd), up to 30
   images per second. Every image carries its real time: a slow computer or a very large region gives
