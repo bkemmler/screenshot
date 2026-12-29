@@ -659,20 +659,22 @@ class VideoRecorder(QtCore.QObject):
         self.screen, self.sel = screen, sel
         self.rect = sel.translated(screen.geometry().topLeft())  # global logical
         self.writer = None  # from the first image on, which decides the size in pixels
-        self.started = self.paused_at = None  # time.monotonic()
+        self.started = None  # time.monotonic() of the first image
+        self.paused_at = time.monotonic()  # it waits for Start, so that the user can prepare the region
         self.paused_for = 0.0
         with new_file(out, "video", ".mp4") as f:
             self.path = Path(f.name)
         self.frame = Frame(self.rect)
         self.control = ControlWindow(self.rect, "Video recording", "9:59:59", ())
         self.control.label.setText(self.time_text())
+        self.control.pause.setText("Start")
+        self.frame.show_paused(True)
         if not self.control.place(self.rect, screen):
             log.info("video: no place for the control window outside the region, recording without it")
         self.control.pause.clicked.connect(self.toggle_pause)
         self.timer = QtCore.QTimer(self, singleShot=True, timerType=Qt.TimerType.PreciseTimer)
         self.timer.timeout.connect(self.tick)
-        self.timer.start(HIDE_DELAY_MS)  # the selection overlay must be gone
-        log.info("video started: region %d,%d %dx%d on screen %s -> %s", *self.rect.getRect(), screen.name(), self.path)
+        log.info("video ready: region %d,%d %dx%d on screen %s -> %s", *self.rect.getRect(), screen.name(), self.path)
 
     def elapsed(self):
         """Seconds of the video so far, without the pauses."""
@@ -724,7 +726,13 @@ class VideoRecorder(QtCore.QObject):
     def paused(self):
         return self.paused_at is not None
 
+    @property
+    def waiting(self):
+        """Not started yet: there is no image."""
+        return self.paused and self.started is None
+
     def toggle_pause(self):
+        """Start, Pause and Resume."""
         if self.paused:
             if self.started is not None:
                 self.paused_for += time.monotonic() - self.paused_at
@@ -1144,7 +1152,7 @@ class App(QtCore.QObject):
         if self.steps is not None:
             self.steps_action.setText(f"Stop steps\t{keys['steps']}")
         if self.video is not None:
-            self.actions["video"].setText(f"Stop video\t{keys['video']}")
+            self.actions["video"].setText(f"{'Start' if self.video.waiting else 'Stop'} video\t{keys['video']}")
 
     def open_settings(self):
         if self.dialog is None or not self.dialog.isVisible():
@@ -1259,7 +1267,9 @@ class App(QtCore.QObject):
                                           ("video", "video", self.video, self.stop_video)):
             if recorder is None:
                 continue
-            if mode == own:
+            if mode == own == "video" and recorder.waiting:
+                recorder.control.pause.click()  # Start, also if there is no room for the window
+            elif mode == own:
                 stop()
             else:  # an overlay over the region would itself be recorded
                 log.info("%s ignored: a %s recording is running", mode, name)
@@ -1471,18 +1481,23 @@ class App(QtCore.QObject):
             self.editor_back()
             return
         self.video.failed.connect(self.stop_video)
+        self.video.control.pause.clicked.connect(self.update_menu)  # Start video becomes Stop video
         self.video.control.stop.clicked.connect(self.stop_video)
         self.video.control.cancel.clicked.connect(self.cancel_video)
         self.update_menu()
         if self.video.control.isHidden():  # as for Steps
-            self.tray.showMessage("screenshot", "The region leaves no room for the video control window. Stop the"
-                                  f" recording with {self.settings['hotkeys']['video']} or the tray menu.")
+            self.tray.showMessage("screenshot", "The region leaves no room for the video control window. Start"
+                                  " and stop the recording with"
+                                  f" {self.settings['hotkeys']['video']} or the tray menu.")
 
     def stop_video(self):
         """F-88: shortcut, tray entry, Stop button, or a recording that failed; what there is is kept."""
-        video, self.video = self.video, None
-        if video is None:  # e.g. Stop clicked while the recording just failed
+        if self.video is None:  # e.g. Stop clicked while the recording just failed
             return
+        if self.video.waiting:  # nothing to keep
+            self.cancel_video()
+            return
+        video, self.video = self.video, None
         self.update_menu()
         try:
             path, why = video.finish(), video.writer and video.writer.error
@@ -1502,12 +1517,12 @@ class App(QtCore.QObject):
         open_folder(path.parent)
 
     def cancel_video(self):
-        """F-88 Cancel: ask, then discard. The recording pauses, so that the question is not in the video."""
+        """F-88 Cancel: ask if there is something to lose, then discard. The recording pauses, so that the question is not in the video."""
         video = self.video
         running = not video.paused
         if running:
             video.toggle_pause()
-        yes = self.ask_cancel("Discard this video recording? The video is deleted.")
+        yes = video.waiting or self.ask_cancel("Discard this video recording? The video is deleted.")
         if self.video is not video:
             log.info("video cancel dropped: the recording already stopped")
             return

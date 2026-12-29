@@ -1,7 +1,7 @@
 # screenshot
 
 Screen capture tool for Linux (X11), macOS and Windows: press a hotkey, capture, annotate,
-paste. It runs in the tray and needs no installation. **Version 1.18.0**
+paste. It runs in the tray and needs no installation. **Version 1.18.1**
 
 ![The editor with a frame, an arrow, a number, a text and a blurred column; the strip of recent captures below](docs/images/editor.png)
 
@@ -200,7 +200,7 @@ offered when running from source, see [Autostart](#autostart).
 | `Ctrl+Alt+W` | Window: all screens freeze and dim; the window under the pointer is undimmed with a red border, click it to capture it including its title bar. `Esc` or right click cancels. |
 | `Ctrl+Alt+F` | Fullscreen: with one screen, captured at once. With several, all screens freeze and dim; the one under the pointer shows a red border, click it to capture it. `Esc` or right click cancels. |
 | `Ctrl+Alt+S` | Steps: drag the region to record (as for Region, the frozen image follows the pointer between screens); recording starts at once on the screen where the region was drawn. Press `Ctrl+Alt+S` again (or tray > Stop steps, or Stop in the control window) to stop, also while paused. See [Steps](#steps). |
-| `Ctrl+Alt+V` | Video: drag the region to record; recording starts at once. Press `Ctrl+Alt+V` again (or tray > Stop video, or Stop in the control window) to stop, also while paused. See [Video](#video). |
+| `Ctrl+Alt+V` | Video: drag the region to record. Press `Ctrl+Alt+V` again (or tray > Start video, or Start in the control window) to start, and once more (or Stop) to stop, also while paused. See [Video](#video). |
 | `Ctrl+Alt+L` | Scrolling: drag a rectangle over the scrolling content only; screenshot scrolls it down and joins the images into one tall image. `Esc`, a mouse click or `Ctrl+Alt+L` again stops. See [Scrolling](#scrolling). |
 | `Ctrl+Alt+E` | Open editor: opens the editor on the newest capture of the capture folder (a Steps recording at its first image), or without an image if the folder is empty. An editor that is already open only comes to the front and keeps its image and annotations. See [Editor](#editor). |
 
@@ -323,13 +323,15 @@ low-level mouse hook; macOS: an event tap, which needs the permissions listed un
 
 Video records one region as a film, without sound (planned for the next version):
 
-1. Press `Ctrl+Alt+V` (or tray > Video) and drag the region. Recording starts at once; a red
-   frame appears just outside the region and is never in the video.
-2. A control window like that of [Steps](#steps) stays on top outside the region, does not take the
+1. Press `Ctrl+Alt+V` (or tray > Video) and drag the region. A frame appears just outside the region
+   and is never in the video. It is orange: the recording waits, so you can prepare what you want to show.
+2. Click **Start**, press `Ctrl+Alt+V` again or choose tray > Start video. The frame turns red. A control window like that of [Steps](#steps) stays on top outside the region, does not take the
    keyboard focus and can be moved. It shows the running time and three buttons:
    - **Pause** / **Resume**: the pause is missing in the video, and the frame is orange meanwhile.
    - **Stop**: ends the recording, also while paused, like `Ctrl+Alt+V` or tray > Stop video.
    - **Cancel**: asks, then deletes the video. The recording pauses while the question is open.
+
+   Before the start, Stop and Cancel end without a question and without a file.
 3. After the stop a tray message names the file `YYYY-MM-DD_HH-MM-SS_video.mp4`, and the capture
    folder opens in the file manager.
 
@@ -337,8 +339,8 @@ Video records one region as a film, without sound (planned for the next version)
   images per second. Every image carries its real time: a slow computer or a very large region gives
   fewer images, but the running time stays right. The log names the images per second reached.
 - **Mouse pointer:** it is in the video, always as an arrow, also where the screen shows another form.
-- **No room for the window** (the region fills the only screen): a tray message says to stop with the
-  hotkey or the tray menu; Pause and Cancel are not available then.
+- **No room for the window** (the region fills the only screen): a tray message says to start and stop with
+  the hotkey or the tray menu; Pause and Cancel are not available then.
 - **Quit** completes the video. After a crash or a power cut the file is still playable up to about the
   last two seconds. If the disk is full or the screen is unplugged, the recording stops, a message
   says so, and what was recorded so far is kept.
@@ -838,7 +840,7 @@ The Linux build pulls in `evdev` (a dependency of `pynput`, unused by screenshot
   and lies inside the region, choosing Stop steps there adds one image.
 - Quitting during a Steps recording keeps the images so far but writes no final image.
 - Video: on macOS every image is cut from a grab of the whole screen, so the images per second can be
-  well below 30 there. Not yet measured on real screens, on any platform. If the tray menu, a
+  well below 30 there. Measured so far only on Linux: 29.8 at 2312×1264. If the tray menu, a
   message or another window lies over the region, it is in the video.
 - Scrolling: elements that stay in place inside the rectangle but do not span its full width
   at the top or bottom and lie more than 32 pixels from its side edges (a sticky side bar, a

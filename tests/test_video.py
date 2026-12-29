@@ -112,11 +112,42 @@ def desk(qapp, tmp_path, monkeypatch):
     a.editor.hide()
 
 
-def start(desk, x=10, y=20, w=101, h=61):
+def start(desk, x=10, y=20, w=101, h=61, begin=True):
     desk.app.hotkeys.triggered.emit("video")
     wait_for(lambda: desk.app.selector is not None)
     select(desk.app.selector, x, y, x + w, y + h)
+    if begin and desk.app.video:
+        desk.app.video.control.pause.click()
     return desk.app.video
+
+
+def test_the_recording_waits_for_start(desk):
+    a = desk.app
+    video = start(desk, begin=False)
+    c = video.control
+    assert c.pause.text() == "Start" and video.frame.colour == app_module.PAUSED
+    assert a.actions["video"].text() == "Start video\tCtrl+Alt+V"
+    QtTest.QTest.qWait(400)
+    assert video.writer is None and c.label.text() == "0:00"
+    a.capture("region")  # already blocked
+    assert a.selector is None
+    desk.screen.color = QtGui.QColor(BLUE)  # what was prepared meanwhile
+    a.hotkeys.triggered.emit("video")  # the shortcut starts too
+    assert a.video is video and c.pause.text() == "Pause" and video.frame.colour == app_module.RED
+    assert a.actions["video"].text() == "Stop video\tCtrl+Alt+V"
+    wait_for(lambda: video.elapsed() > 0.3)
+    a.hotkeys.triggered.emit("video")
+    frames, _ = read(video.path)
+    assert a.video is None and frames[0][0] == 0 and frames[-1][0] < 0.8 and near(frames[0][1], 5, 5, BLUE)
+
+
+@pytest.mark.parametrize("name", ["stop", "cancel"])
+def test_stop_or_cancel_before_start_leaves_nothing(desk, monkeypatch, name):
+    asked = answer(monkeypatch, False)
+    video = start(desk, begin=False)
+    getattr(video.control, name).click()
+    assert desk.app.video is None and not video.path.exists() and not asked and desk.opened == []
+    assert desk.app.box is None and not video.control.isVisible() and not video.frame.isVisible()
 
 
 def test_video_of_a_region(desk, monkeypatch, caplog):
@@ -258,10 +289,13 @@ def test_unwritable_folder_is_told(desk, tmp_path):
 
 
 def test_no_room_for_the_window(desk):
-    video = start(desk, -1, -1, 802, 602)
-    assert not video.control.isVisible() and "Ctrl+Alt+V or the tray menu" in desk.messages[0]
+    video = start(desk, -1, -1, 802, 602, begin=False)
+    assert not video.control.isVisible() and "Start and stop the recording with Ctrl+Alt+V or" in desk.messages[0]
     desk.app.capture("video")
-    assert video.path.exists()
+    assert not video.waiting and not video.control.isVisible()
+    wait_for(lambda: video.writer is not None)
+    desk.app.capture("video")
+    assert video.path.exists() and desk.app.video is None
 
 
 def test_quit_completes_the_video(desk):
