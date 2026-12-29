@@ -97,7 +97,7 @@ def test_restart_waits_for_a_capture_and_the_editor(setup, qapp):
     assert len(setup.started) == 1
 
 
-@pytest.mark.parametrize("name", ["countdown", "steps", "scroll", "restore_editor"])
+@pytest.mark.parametrize("name", ["countdown", "steps", "scroll", "video", "restore_editor"])
 def test_restart_waits_for(setup, name):
     setattr(setup.app, name, True)
     for _ in range(3):

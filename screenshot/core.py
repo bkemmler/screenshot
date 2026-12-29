@@ -66,7 +66,7 @@ SIZES = {"frame": [2, 4, 8], "arrow": [2, 4, 8], "text": [16, 24, 36], "number":
 THUMBS = [(120, 72), (180, 108), (240, 144), (300, 180)]  # thumbnail sizes of the editor strip (F-62)
 DELAYS = range(1, 31)  # seconds of the countdown (F-75)
 LABELS = {"region": "Region", "delay": "Delayed region", "last": "Repeat last region", "text": "Region as text", "window": "Window", "fullscreen": "Fullscreen",
-          "steps": "Steps", "scroll": "Scrolling", "editor": "Open editor"}  # global shortcuts; F-60: not a capture, capture() hands it to show_editor()
+          "steps": "Steps", "video": "Video", "scroll": "Scrolling", "editor": "Open editor"}  # global shortcuts; F-60: not a capture, capture() hands it to show_editor()
 
 
 def default_settings():
@@ -76,7 +76,7 @@ def default_settings():
             "last_region": None,  # F-77: {"screen": name, "rect": [x, y, width, height]}, logical pixels on that screen
             "permissions_asked": None,  # F-79, macOS: the version whose permissions window was closed with Later
             "hotkeys": {"region": "Ctrl+Alt+R", "delay": "Ctrl+Alt+D", "last": "Ctrl+Alt+G", "text": "Ctrl+Alt+O", "window": "Ctrl+Alt+W",
-                        "fullscreen": "Ctrl+Alt+F", "steps": "Ctrl+Alt+S", "scroll": "Ctrl+Alt+L",
+                        "fullscreen": "Ctrl+Alt+F", "steps": "Ctrl+Alt+S", "video": "Ctrl+Alt+V", "scroll": "Ctrl+Alt+L",
                         "editor": "Ctrl+Alt+E"},
             "hotkey_codes": {},  # F-82: {text of a recorded hotkey: native key code}
             "steps": {"ring": True, "number": True},  # click mark in step images (F-14)
@@ -209,24 +209,28 @@ def load_settings(path):
     return result
 
 
+def new_file(folder, mode, suffix, now=None):
+    """Create YYYY-MM-DD_HH-MM-SS_<mode><suffix> in `folder` and return it open for writing.
+    A second one in the same second gets _2, _3 ...; an existing file is never overwritten."""
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = (now or datetime.now()).strftime("%Y-%m-%d_%H-%M-%S")
+    for n in count(1):
+        try:  # "x": fails instead of overwriting
+            return open(folder / (f"{stamp}_{mode}{suffix}" if n == 1 else f"{stamp}_{mode}_{n}{suffix}"), "xb")
+        except FileExistsError:
+            continue
+
+
 def save_png(pixmap, folder, mode, now=None):
-    """Write `pixmap` as YYYY-MM-DD_HH-MM-SS_<mode>.png into `folder` and return the path.
-    A second capture in the same second gets _2, _3 ...; an existing file is never overwritten."""
+    """Write `pixmap` as PNG into `folder`, named as in new_file(), and return the path."""
     data = QtCore.QByteArray()
     buf = QtCore.QBuffer(data)
     buf.open(QtCore.QIODevice.OpenModeFlag.WriteOnly)
     if not pixmap.save(buf, "PNG"):
         raise OSError("PNG encoding failed")
-    folder.mkdir(parents=True, exist_ok=True)
-    stamp = (now or datetime.now()).strftime("%Y-%m-%d_%H-%M-%S")
-    for n in count(1):
-        path = folder / (f"{stamp}_{mode}.png" if n == 1 else f"{stamp}_{mode}_{n}.png")
-        try:
-            with open(path, "xb") as f:  # "x": fails instead of overwriting
-                f.write(data.data())
-            return path
-        except FileExistsError:
-            continue
+    with new_file(folder, mode, ".png", now) as f:
+        f.write(data.data())
+    return Path(f.name)
 
 
 def make_steps_dir(folder, now=None):

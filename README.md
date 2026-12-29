@@ -1,7 +1,7 @@
 # screenshot
 
 Screen capture tool for Linux (X11), macOS and Windows: press a hotkey, capture, annotate,
-paste. It runs in the tray and needs no installation. **Version 1.17.0**
+paste. It runs in the tray and needs no installation. **Version 1.18.0**
 
 ![The editor with a frame, an arrow, a number, a text and a blurred column; the strip of recent captures below](docs/images/editor.png)
 
@@ -21,9 +21,10 @@ The pictures in this README show a made-up application, not real data
 | Window | `Ctrl+Alt+W` | Click a window to capture it with its title bar |
 | Fullscreen | `Ctrl+Alt+F` | Capture a whole screen; with several screens, click the one you want |
 | [Steps](#steps) | `Ctrl+Alt+S` | Record a click-by-click guide: one image per click, with the click marked and numbered |
+| [Video](#video) | `Ctrl+Alt+V` | Record an area as MP4 video with the mouse pointer, with pause; no sound yet |
 | [Scrolling](#scrolling) | `Ctrl+Alt+L` | Scroll a long page or document and join it into one tall image |
 
-**Edit:** each capture except Region as text opens in the [editor](#editor); a Steps recording opens
+**Edit:** each capture except Region as text and Video opens in the [editor](#editor); a Steps recording opens
 when it stops. `Ctrl+Alt+E` opens the editor at any time.
 
 | Feature | What it does |
@@ -181,7 +182,7 @@ uv run python -m screenshot
 ```
 
 A tray icon appears (a blue square with white corners and a red dot); its menu offers
-Region, Delayed region, Repeat last region, Region as text, Window, Fullscreen, Steps (Stop steps while recording), Scrolling and Open editor, each with
+Region, Delayed region, Repeat last region, Region as text, Window, Fullscreen, Steps (Stop steps while recording), Video (Stop video while recording), Scrolling and Open editor, each with
 its current hotkey, then Settings..., the version number and Quit. The program keeps running in the
 background until you choose Quit (or press `Ctrl+C` in the terminal). A left click on the
 tray icon starts Region, as the menu entry does (about 0.4 s later; a double click starts
@@ -199,15 +200,16 @@ offered when running from source, see [Autostart](#autostart).
 | `Ctrl+Alt+W` | Window: all screens freeze and dim; the window under the pointer is undimmed with a red border, click it to capture it including its title bar. `Esc` or right click cancels. |
 | `Ctrl+Alt+F` | Fullscreen: with one screen, captured at once. With several, all screens freeze and dim; the one under the pointer shows a red border, click it to capture it. `Esc` or right click cancels. |
 | `Ctrl+Alt+S` | Steps: drag the region to record (as for Region, the frozen image follows the pointer between screens); recording starts at once on the screen where the region was drawn. Press `Ctrl+Alt+S` again (or tray > Stop steps, or Stop in the control window) to stop, also while paused. See [Steps](#steps). |
+| `Ctrl+Alt+V` | Video: drag the region to record; recording starts at once. Press `Ctrl+Alt+V` again (or tray > Stop video, or Stop in the control window) to stop, also while paused. See [Video](#video). |
 | `Ctrl+Alt+L` | Scrolling: drag a rectangle over the scrolling content only; screenshot scrolls it down and joins the images into one tall image. `Esc`, a mouse click or `Ctrl+Alt+L` again stops. See [Scrolling](#scrolling). |
 | `Ctrl+Alt+E` | Open editor: opens the editor on the newest capture of the capture folder (a Steps recording at its first image), or without an image if the folder is empty. An editor that is already open only comes to the front and keeps its image and annotations. See [Editor](#editor). |
 
 On macOS `Ctrl` is the Control key and `Alt` the Option key, so the defaults are
 `Control+Option+R` for Region, `Control+Option+O` for Region as text, and so on.
 
-While a selection is open, a countdown, a Steps recording or a scrolling capture runs, other capture
-hotkeys and menu entries are ignored (logged as `... ignored: ...`; during a Steps recording
-a tray message says so). The Steps hotkey still stops the recording, the Scrolling hotkey
+While a selection is open, a countdown, a Steps or video recording or a scrolling capture runs, other capture
+hotkeys and menu entries are ignored (logged as `... ignored: ...`; during a Steps or video recording
+a tray message says so). The Steps and Video hotkeys still stop their own recording, the Scrolling hotkey
 the scrolling capture. Open editor is ignored then as well (logged as
 `open editor ignored: ...`, no tray message).
 
@@ -236,7 +238,7 @@ Two keys to choose with care:
 
 ## Output
 
-Every capture (except Region as text, which only copies text) is saved immediately and unchanged as PNG in the capture folder
+Every capture (except Region as text, which only copies text, and [Video](#video), an MP4 file) is saved immediately and unchanged as PNG in the capture folder
 (default: `screenshot` inside your Pictures folder, e.g. `C:\Users\you\Pictures\screenshot`
 or `~/Pictures/screenshot`):
 
@@ -247,12 +249,13 @@ YYYY-MM-DD_HH-MM-SS_fullscreen.png
 YYYY-MM-DD_HH-MM-SS_scroll.png
 YYYY-MM-DD_HH-MM-SS_paste.png
 YYYY-MM-DD_HH-MM-SS_steps/001.png, 002.png, ...
+YYYY-MM-DD_HH-MM-SS_video.mp4
 ```
 
 A second capture within the same second gets `_2`, `_3`, ...; no file is ever overwritten
 or deleted. Exceptions: the editor's own `_edited.png` and `_edited.json` (see [Editor](#editor)), and
-**Cancel** in the Steps control window, which deletes that recording's own folder (see
-[Steps](#steps)), and `Delete` in the editor, which moves a capture to the trash
+**Cancel** in the control window of Steps or Video, which deletes that recording (see
+[Steps](#steps) and [Video](#video)), and `Delete` in the editor, which moves a capture to the trash
 (see [Editor](#editor)).
 The unchanged image is also put on the clipboard and opened in the editor. The mouse
 pointer is not part of the image.
@@ -315,6 +318,31 @@ The frame lies outside the region: if the region touches a screen edge, that sid
 frame is not visible. Click detection uses `pynput` (X11: the RECORD extension; Windows: a
 low-level mouse hook; macOS: an event tap, which needs the permissions listed under
 [Download and start](#download-and-start)).
+
+## Video
+
+Video records one region as a film, without sound (planned for the next version):
+
+1. Press `Ctrl+Alt+V` (or tray > Video) and drag the region. Recording starts at once; a red
+   frame appears just outside the region and is never in the video.
+2. A control window like that of [Steps](#steps) stays on top outside the region, does not take the
+   keyboard focus and can be moved. It shows the running time and three buttons:
+   - **Pause** / **Resume**: the pause is missing in the video, and the frame is orange meanwhile.
+   - **Stop**: ends the recording, also while paused, like `Ctrl+Alt+V` or tray > Stop video.
+   - **Cancel**: asks, then deletes the video. The recording pauses while the question is open.
+3. After the stop a tray message names the file `YYYY-MM-DD_HH-MM-SS_video.mp4`, and the capture
+   folder opens in the file manager.
+
+- **Format:** MP4 with H.264, in full resolution (one pixel less in width or height if it is odd), up to 30
+  images per second. Every image carries its real time: a slow computer or a very large region gives
+  fewer images, but the running time stays right. The log names the images per second reached.
+- **Mouse pointer:** it is in the video, always as an arrow, also where the screen shows another form.
+- **No room for the window** (the region fills the only screen): a tray message says to stop with the
+  hotkey or the tray menu; Pause and Cancel are not available then.
+- **Quit** completes the video. After a crash or a power cut the file is still playable up to about the
+  last two seconds. If the disk is full or the screen is unplugged, the recording stops, a message
+  says so, and what was recorded so far is kept.
+- There is no limit for the length. A video does not appear in the editor's strip and cannot be edited.
 
 ## Scrolling
 
@@ -587,7 +615,7 @@ Tray > **Settings...** opens it. **Save** applies everything at once, without a 
 | Field | Meaning |
 |---|---|
 | Capture folder | Where captures and Steps folders go; **Browse...** picks a folder. Must be an absolute path (`~` is allowed); it is created if missing. The editor strip switches to the new folder. |
-| Region / Delayed region / Repeat last region / Region as text / Window / Fullscreen / Steps / Scrolling / Open editor shortcut | Click the field (or `Tab` into it) and press the keys; the first usable combination counts, `Esc` cancels. **Reset to default** brings the original one back. |
+| Region / Delayed region / Repeat last region / Region as text / Window / Fullscreen / Steps / Video / Scrolling / Open editor shortcut | Click the field (or `Tab` into it) and press the keys; the first usable combination counts, `Esc` cancels. **Reset to default** brings the original one back. |
 | Countdown of Delayed region | Whole seconds, 1 to 30. |
 | Steps click mark | Ring around the click and step number, independently. A running recording uses them from its next image on; they can also be switched in its [control window](#steps). |
 | Autostart | Start screenshot when you log in, see [Autostart](#autostart). |
@@ -601,8 +629,8 @@ Which keys work as a shortcut:
   already has. To swap two shortcuts, give one of them a third combination first.
 - On macOS `Ctrl` is the Control key and `Alt` the Option key.
 
-**All shortcuts pause while the dialog is open**, also the one that stops a Steps recording
-(use tray > Stop steps). Save applies the new ones, Cancel brings the old ones back. If a new
+**All shortcuts pause while the dialog is open**, also the one that stops a Steps or video recording
+(use tray > Stop steps or Stop video). Save applies the new ones, Cancel brings the old ones back. If a new
 combination is taken by another program, a message says which, **all previous shortcuts stay
 valid**, and the dialog stays open for a correction; the shortcuts work again once it is
 closed. The other values (folder, countdown, click mark, autostart) are saved even then, and
@@ -684,6 +712,7 @@ an update:
     "window": "Ctrl+Alt+W",
     "fullscreen": "Ctrl+Alt+F",
     "steps": "Ctrl+Alt+S",
+    "video": "Ctrl+Alt+V",
     "scroll": "Ctrl+Alt+L",
     "editor": "Ctrl+Alt+E"
   },
@@ -719,7 +748,7 @@ an update:
   image pixels (`2`, `4`, `8`) for frame and arrow, a font size in image pixels (`16`, `24`,
   `36`) for text and number.
 - Entries missing from an older file (e.g. `window`, `steps` from version 0.2, `editor`
-  from 0.3, the `editor` hotkey and `strip` from 1.1, the `scroll` hotkey from 1.7, the `delay`, `last` and `text` hotkeys and `delay` from 1.8, `hotkey_codes` from 1.12) use their defaults; the file itself
+  from 0.3, the `editor` hotkey and `strip` from 1.1, the `scroll` hotkey from 1.7, the `delay`, `last` and `text` hotkeys and `delay` from 1.8, `hotkey_codes` from 1.12, the `video` hotkey from 1.18) use their defaults; the file itself
   is not rewritten at start.
 - `hotkey_codes`: written by the settings dialog, the system's key code of each recorded hotkey,
   e.g. `{"Ctrl+Alt+Y": 6}`. It belongs to this computer and keyboard; an entry counts only for
@@ -743,7 +772,7 @@ monitors with the reason (the monitors of the X server and those Qt knows), ever
 pixmap size, scale factor and a hint whether the image is blank, every capture with file
 name, the number of windows found for window capture, Steps start (region, folder) and
 stop (image count), ring or number switched during a recording, every step with click position and how many milliseconds after the
-press the image was taken, every editor save with file name, every drag from the strip with
+press the image was taken, every video with region, size, pauses, length and images per second, every editor save with file name, every drag from the strip with
 the file names, the number of suggested redactions, every Open editor command
 (also when it is ignored) and strip size change, every change of hotkeys,
 settings and the autostart entry, all errors with the full traceback, including unhandled
@@ -778,7 +807,7 @@ Local build (for the current platform only):
 
 ```bash
 uv run pyinstaller --noconfirm screenshot.spec
-uv run pytest -q tests/frozen_check.py   # starts the built program offscreen, checks pynput is bundled and its OCR reads German and English
+uv run pytest -q tests/frozen_check.py   # starts the built program offscreen, checks pynput is bundled, its OCR reads German and English and it writes a video
 ```
 
 The Linux build pulls in `evdev` (a dependency of `pynput`, unused by screenshot), which
@@ -808,6 +837,9 @@ The Linux build pulls in `evdev` (a dependency of `pynput`, unused by screenshot
   may show that change. If the tray menu is drawn by the panel rather than by screenshot
   and lies inside the region, choosing Stop steps there adds one image.
 - Quitting during a Steps recording keeps the images so far but writes no final image.
+- Video: on macOS every image is cut from a grab of the whole screen, so the images per second can be
+  well below 30 there. Not yet measured on real screens, on any platform. If the tray menu, a
+  message or another window lies over the region, it is in the video.
 - Scrolling: elements that stay in place inside the rectangle but do not span its full width
   at the top or bottom and lie more than 32 pixels from its side edges (a sticky side bar, a
   chat button, a cookie banner) either stop the
@@ -853,7 +885,9 @@ region, clicks on it, switching ring and number, Pause/Resume, Stop, and Cancel 
 folder), the scrolling capture (joining synthetic images with and without overlap, fixed
 bars, the height limit and HiDPI; the flow with a faked wheel, pointer and `Esc` listener:
 step size, the end, stopping by `Esc`, hotkey and click, mouse moves that only put the pointer
-back, the refused low rectangle), Region as text (only the text of the selection, no file, no
+back, the refused low rectangle), Video (really encoded and read back: times, colours, sizes, pauses, the
+pointer, a slow or lost screen, a full disk, Cancel, Quit, a file left by a crash; only the screen is
+faked), Region as text (only the text of the selection, no file, no
 editor, the clipboard kept without a result), Repeat last region (after a restart, and when the
 area no longer fits), Delayed region (selection, countdown, cancel, ignored shortcuts, a screen
 unplugged meanwhile), monitors Qt missed (the comparison, when screenshot restarts itself and
@@ -895,7 +929,9 @@ reference only and is not part of the app.
 ## License
 
 screenshot is free software under the GNU General Public License, version 3 or later
-(`LICENSE`). It is GPL because the Linux package bundles jbigkit (GPL-2.0-or-later, text in
-`LICENSE-GPL-2.0.txt`) with Tesseract. The packages contain both licence texts and
+(`LICENSE`). It is GPL because the packages bundle the video encoders x264 and x265 and, on Linux,
+jbigkit with Tesseract (all GPL-2.0-or-later, text in `LICENSE-GPL-2.0.txt`). FFmpeg, which writes
+the videos, is under the LGPL (`LICENSE-LGPL-3.0.txt`). The packages contain these licence texts and
 `THIRD-PARTY-NOTICES.txt` next to the program files, including the written offer for the
-jbigkit source. Whoever passes a package on must pass these files on with it.
+source code of these libraries. H.264 is covered by patents in some countries; whether that matters
+for your use is for you to check. Whoever passes a package on must pass these files on with it.

@@ -66,10 +66,20 @@ def test_frozen_app_recognises_german_and_english_text(qapp, tmp_path):
     assert "Größe der Straße" in text and "Hello world" in text, text
 
 
+def test_frozen_app_starts_the_video_encoder(tmp_path):
+    # F-88: FFmpeg is loaded only when a recording starts, so the start test above cannot see it
+    import av
+    done = subprocess.run([str(EXE), "--video-test", str(tmp_path / "v.mp4")], timeout=120)
+    assert done.returncode == 0
+    with av.open(str(tmp_path / "v.mp4")) as video:
+        assert video.streams.video[0].codec_context.name == "h264"
+        assert sum(1 for _ in video.decode(video=0)) == 30
+
+
 def test_frozen_app_has_the_licence_files():
-    # O-8: GPL-3 for screenshot, GPL-2 and the source offer for the bundled jbigkit
+    # O-8: GPL-3 for screenshot, GPL-2 and the source offer for the bundled jbigkit; F-88: LGPL-3 for FFmpeg
     data = EXE.parent.parent / "Resources" if sys.platform == "darwin" else EXE.parent / "_internal"
-    for name in ("LICENSE", "LICENSE-GPL-2.0.txt", "THIRD-PARTY-NOTICES.txt"):
+    for name in ("LICENSE", "LICENSE-GPL-2.0.txt", "LICENSE-LGPL-3.0.txt", "THIRD-PARTY-NOTICES.txt"):
         assert (data / name).is_file(), data / name
 
 

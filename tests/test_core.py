@@ -250,7 +250,7 @@ def test_default_settings(qapp):
     assert Path(s["capture_dir"]).name == "screenshot"
     assert s["hotkeys"] == {"region": "Ctrl+Alt+R", "delay": "Ctrl+Alt+D", "last": "Ctrl+Alt+G",
                             "text": "Ctrl+Alt+O", "window": "Ctrl+Alt+W", "fullscreen": "Ctrl+Alt+F", "steps": "Ctrl+Alt+S", "scroll": "Ctrl+Alt+L",
-                            "editor": "Ctrl+Alt+E"}
+                            "video": "Ctrl+Alt+V", "editor": "Ctrl+Alt+E"}
     assert s["steps"] == {"ring": True, "number": True}
     assert s["editor"]["strip"] == 120
 
@@ -262,7 +262,7 @@ def test_settings_file_of_0_2_gets_the_new_defaults(qapp, tmp_path):
     s = load_settings(path)
     assert s["hotkeys"] == {"region": "Alt+X", "window": "Ctrl+Alt+W", "fullscreen": "Alt+Y", "steps": "Ctrl+Alt+S",
                             "scroll": "Ctrl+Alt+L", "editor": "Ctrl+Alt+E",  # F-60, F-73: older files get the new ones
-                            "text": "Ctrl+Alt+O", "last": "Ctrl+Alt+G", "delay": "Ctrl+Alt+D"}
+                            "text": "Ctrl+Alt+O", "last": "Ctrl+Alt+G", "delay": "Ctrl+Alt+D", "video": "Ctrl+Alt+V"}
     assert s["steps"] == {"ring": True, "number": True} and s["delay"] == 5
 
 

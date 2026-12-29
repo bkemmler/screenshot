@@ -15,7 +15,7 @@ from . import VERSION, autostart, windowlist
 from .editor import Editor, enlarged, toolbar_icon
 from . import core
 from .core import (DELAYS, LABELS, Stitcher, config_dir, control_pos, crop, default_settings, draw_mark, load_settings,
-                   log, logical_rect, make_steps_dir, remove_steps_dir, save_png, save_step, setup_logging,
+                   log, logical_rect, make_steps_dir, new_file, remove_steps_dir, save_png, save_step, setup_logging,
                    update_settings, window_at)
 from .hotkeyedit import HotkeyEdit
 
@@ -32,9 +32,10 @@ Qt = QtCore.Qt
 OVERLAY_FLAGS = (Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
                  | Qt.WindowType.X11BypassWindowManagerHint)  # ignored outside X11
 RED = QtGui.QColor(230, 30, 30)
-PAUSED = QtGui.QColor(255, 170, 0)  # frame colour of a paused Steps recording (F-18)
+PAUSED = QtGui.QColor(255, 170, 0)  # frame colour of a paused Steps (F-18) or video recording (F-88)
 MENU_DELAY_MS = 400  # let the tray menu disappear before the screen is grabbed
-BORDER = 3  # width of the Steps frame around the region
+BORDER = 3  # width of the frame around the region of Steps and videos
+VIDEO_INTERVAL_MS = 33  # F-88: 30 images per second
 HIDE_DELAY_MS = 200  # let a hidden editor disappear from the screen before the grab (F-06)
 SCROLL_WAIT_MS = 300  # F-73: after each wheel step, for the application to redraw
 SCROLL_PROBES = (1, 4, 16)  # wheel units tried until the content moves: pynput's unit differs per platform
@@ -141,6 +142,27 @@ def grab_region(screen, sel):
     if sys.platform == "darwin":  # Qt takes a rect there as global, not relative to `screen`: wrong screen
         return crop(screen.grabWindow(0), sel)
     return screen.grabWindow(0, *sel.getRect())  # only the region: fast (F-13, O-6)
+
+
+def outside_env():
+    """Environment for another program: without the library path of the PyInstaller build (Linux)."""
+    env = dict(os.environ)
+    if autostart.program():
+        env.pop("LD_LIBRARY_PATH", None)
+        if original := env.pop("LD_LIBRARY_PATH_ORIG", None):
+            env["LD_LIBRARY_PATH"] = original
+    return env
+
+
+def open_folder(folder):
+    """Show `folder` in the file manager (F-88)."""
+    try:
+        if sys.platform == "linux":  # not openUrl(): it would hand our libraries to the file manager
+            subprocess.Popen(["xdg-open", str(folder)], env=outside_env(), start_new_session=True)
+        elif not QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(folder))):
+            raise OSError("the system did not open it")
+    except OSError:
+        log.exception("could not open the folder %s", folder)
 
 
 def take_keyboard(overlay):
@@ -396,19 +418,27 @@ class Frame(QtWidgets.QWidget):
         self.colour = RED
         self.show()
 
+    def show_paused(self, paused):
+        self.colour = PAUSED if paused else RED
+        self.update()
+
     def paintEvent(self, _):
         QtGui.QPainter(self).fillRect(self.rect(), self.colour)
 
 
+STEP_MARKS = (("ring", "Ring around the click", "Click ring"), ("number", "Step number", "Number"))  # F-86
+
+
 class ControlWindow(QtWidgets.QWidget):
-    """Steps control window (F-18): image count, click mark (F-86), Pause/Resume, Stop, Cancel. Stays on top and
+    """Control window of Steps (F-18: image count, click mark (F-86), Pause/Resume, Stop, Cancel) and of
+    videos (F-88: running time instead of the count, no `marks`). Stays on top and
     never takes the keyboard focus (X11: WM_HINTS input false, Windows: WS_EX_NOACTIVATE,
     macOS: a non-activating panel), so typing keeps going to the recorded application.
     Frameless, so it is moved by dragging its background, never onto the region or its frame.
-    Built hidden; StepsRecorder places and shows it only if control_pos() finds a place, so a
+    Built hidden; place() shows it only if control_pos() finds a place, so a
     recording without a place keeps a hidden one and every caller works unchanged."""
 
-    def __init__(self, rect):
+    def __init__(self, rect, name="Steps recording", widest="9999 images", marks=STEP_MARKS):
         super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
                          | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
@@ -417,14 +447,14 @@ class ControlWindow(QtWidgets.QWidget):
         self.drag = None
         self.keep_out = rect.adjusted(-BORDER, -BORDER, BORDER, BORDER)  # region and frame (F-18)
         self.label = QtWidgets.QLabel()
-        self.label.setMinimumWidth(self.label.fontMetrics().horizontalAdvance("9999 images"))  # window keeps its size
+        self.label.setMinimumWidth(self.label.fontMetrics().horizontalAdvance(widest))  # window keeps its size
         self.pause, self.stop, self.cancel = (QtWidgets.QPushButton(t) for t in ("Pause", "Stop", "Cancel"))
         row = QtWidgets.QHBoxLayout(self)
         row.setContentsMargins(8, 4, 4, 4)
         row.addWidget(self.label)
         self.marks = {}  # F-86, keys as in settings["steps"]
-        for key, name, icon in (("ring", "Ring around the click", "Click ring"), ("number", "Step number", "Number")):
-            b = self.marks[key] = QtWidgets.QToolButton(checkable=True, accessibleName=name)
+        for key, label, icon in marks:
+            b = self.marks[key] = QtWidgets.QToolButton(checkable=True, accessibleName=label)
             b.setIcon(toolbar_icon(icon, self.palette()))
             b.setIconSize(QtCore.QSize(20, 20))
             b.setStyleSheet("QToolButton { border: 1px solid transparent; border-radius: 4px; padding: 3px; }"
@@ -433,9 +463,19 @@ class ControlWindow(QtWidgets.QWidget):
         for b in (*self.marks.values(), self.pause, self.stop, self.cancel):
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             row.addWidget(b)
-        self.setToolTip("Steps recording: drag here to move")
-        self.show_count(0)
+        self.setToolTip(f"{name}: drag here to move")
         self.adjustSize()
+
+    def place(self, rect, screen):
+        """Show the window near `rect`, the recorded region on `screen`, but never in it (F-18). False
+        if there is no place: it stays hidden for good, and App tells the user."""
+        others = [s.availableGeometry() for s in QtGui.QGuiApplication.screens() if s is not screen]
+        pos = control_pos(rect, self.size(), screen.availableGeometry(), BORDER, others)
+        if pos is None:
+            return False
+        self.move(pos)
+        self.show()
+        return True
 
     def show_count(self, n):
         self.label.setText(f"{n} image{'' if n == 1 else 's'}")
@@ -493,13 +533,9 @@ class StepsRecorder(QtCore.QObject):
         self.frame = Frame(self.rect)
         self.control = ControlWindow(self.rect)
         self.control.show_mark(mark)
-        others = [s.availableGeometry() for s in QtGui.QGuiApplication.screens() if s is not screen]
-        pos = control_pos(self.rect, self.control.size(), screen.availableGeometry(), BORDER, others)
-        if pos is None:  # F-18: never in an image, so it stays hidden for good; App tells the user
+        self.control.show_count(0)
+        if not self.control.place(self.rect, screen):
             log.info("steps: no place for the control window outside the region, recording without it")
-        else:
-            self.control.move(pos)
-            self.control.show()
         self.control.pause.clicked.connect(self.toggle_pause)
         self.clicked.connect(self.on_click)  # emitted in another thread, so queued to this one
         self.listener.start()
@@ -582,8 +618,7 @@ class StepsRecorder(QtCore.QObject):
         """F-18: while paused, clicks make no image; the numbering goes on after Resume."""
         self.paused = not self.paused
         self.control.pause.setText("Resume" if self.paused else "Pause")
-        self.frame.colour = PAUSED if self.paused else RED
-        self.frame.update()
+        self.frame.show_paused(self.paused)
         log.info("steps %s after %d images", "paused" if self.paused else "resumed", self.n)
 
     def cancel(self):
@@ -594,6 +629,143 @@ class StepsRecorder(QtCore.QObject):
         self.frame.close()
         self.control.close()
         return remove_steps_dir(self.folder, self.out)
+
+
+# shortcut: always this arrow, not the real pointer (text beam, hand); ask each system for it if users miss that
+POINTER = [(0, 0), (0, 16), (4, 12.5), (6.5, 18.5), (9, 17.5), (6.5, 11.5), (11.5, 11.5)]
+
+
+def draw_pointer(p, pos, scale):
+    """The mouse pointer with its tip at `pos`; grabbed images do not contain it."""
+    p.save()
+    p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+    p.translate(pos)
+    p.scale(scale, scale)
+    p.setPen(QtGui.QPen(Qt.GlobalColor.white, 1))
+    p.setBrush(Qt.GlobalColor.black)
+    p.drawPolygon(QtGui.QPolygonF([QtCore.QPointF(x, y) for x, y in POINTER]))
+    p.restore()
+
+
+class VideoRecorder(QtCore.QObject):
+    """Video of the logical rect `sel` on `screen` (F-88). Every image carries the time it was taken at, so a
+    slow computer makes fewer images, never a wrong running time; pauses are left out."""
+    failed = QtCore.Signal()  # no further images possible; details in the log
+
+    def __init__(self, screen, sel, out):
+        super().__init__()
+        from .video import VideoWriter  # loads FFmpeg, so only when it is needed
+        self.new_writer = VideoWriter
+        self.screen, self.sel = screen, sel
+        self.rect = sel.translated(screen.geometry().topLeft())  # global logical
+        self.writer = None  # from the first image on, which decides the size in pixels
+        self.started = self.paused_at = None  # time.monotonic()
+        self.paused_for = 0.0
+        with new_file(out, "video", ".mp4") as f:
+            self.path = Path(f.name)
+        self.frame = Frame(self.rect)
+        self.control = ControlWindow(self.rect, "Video recording", "9:59:59", ())
+        self.control.label.setText(self.time_text())
+        if not self.control.place(self.rect, screen):
+            log.info("video: no place for the control window outside the region, recording without it")
+        self.control.pause.clicked.connect(self.toggle_pause)
+        self.timer = QtCore.QTimer(self, singleShot=True, timerType=Qt.TimerType.PreciseTimer)
+        self.timer.timeout.connect(self.tick)
+        self.timer.start(HIDE_DELAY_MS)  # the selection overlay must be gone
+        log.info("video started: region %d,%d %dx%d on screen %s -> %s", *self.rect.getRect(), screen.name(), self.path)
+
+    def elapsed(self):
+        """Seconds of the video so far, without the pauses."""
+        if self.started is None:
+            return 0.0
+        return (self.paused_at or time.monotonic()) - self.started - self.paused_for
+
+    def time_text(self):
+        s = int(self.elapsed())
+        return f"{s // 3600}:{s // 60 % 60:02}:{s % 60:02}" if s >= 3600 else f"{s // 60}:{s % 60:02}"
+
+    def tick(self):
+        begin = time.monotonic()
+        try:
+            if self.writer is None or not self.writer.full():  # full: the encoder is behind, leave this one out
+                self.add_image()
+            if self.writer is not None and self.writer.error:
+                raise self.writer.error
+        except Exception:
+            log.exception("video: recording failed after %.1f s", self.elapsed())
+            self.failed.emit()
+            return
+        self.control.label.setText(self.time_text())
+        spent = (time.monotonic() - begin) * 1000
+        self.timer.start(max(5, round(VIDEO_INTERVAL_MS - spent)))  # at least 5 ms for clicks and the screen
+
+    def add_image(self):
+        if self.started is None:
+            self.started = time.monotonic()
+        ms = round(self.elapsed() * 1000)
+        image = grab_region(self.screen, self.sel).toImage()
+        if image.isNull():
+            return
+        scale = image.devicePixelRatio()
+        image.setDevicePixelRatio(1)
+        if self.writer is None:
+            self.writer = self.new_writer(self.path, image.width() & ~1, image.height() & ~1)  # H.264: even sizes
+            log.info("video: first image %dx%d dpr %s", image.width(), image.height(), scale)
+        canvas = self.writer.image()  # keeps its size if the screen's scale changes meanwhile
+        p = QtGui.QPainter(canvas)
+        p.drawImage(0, 0, image)
+        pos = QtGui.QCursor.pos()
+        if self.rect.contains(pos):
+            draw_pointer(p, QtCore.QPointF(pos - self.rect.topLeft()) * scale, scale)
+        p.end()
+        self.writer.add(canvas, ms)
+
+    @property
+    def paused(self):
+        return self.paused_at is not None
+
+    def toggle_pause(self):
+        if self.paused:
+            if self.started is not None:
+                self.paused_for += time.monotonic() - self.paused_at
+            self.paused_at = None
+            self.timer.start(0)
+        else:
+            self.timer.stop()
+            self.paused_at = time.monotonic()
+        self.control.pause.setText("Resume" if self.paused else "Pause")
+        self.frame.show_paused(self.paused)
+        log.info("video %s at %.1f s", "paused" if self.paused else "resumed", self.elapsed())
+
+    def _close(self):
+        self.timer.stop()
+        self.frame.close()
+        self.control.close()
+        if self.writer is not None:
+            self.writer.close()
+
+    def finish(self):
+        """Complete the video. Returns its path, or None if there is no image to keep."""
+        if not self.paused and not (self.writer and self.writer.error):
+            try:
+                self.add_image()  # the last one gives the video its full length
+            except Exception:
+                log.exception("video: no last image")
+        seconds = self.elapsed()
+        self._close()
+        n, size = self.writer.frames if self.writer else 0, self.path.stat().st_size
+        log.info("video stopped: %d images in %.1f s (%.1f per second), %d bytes, %s", n, seconds,
+                 n / seconds if seconds else 0, size, self.path)
+        if size:
+            return self.path
+        self.path.unlink()
+        return None
+
+    def cancel(self):
+        """End and delete the video; raises OSError if that is impossible."""
+        self._close()
+        self.path.unlink()
+        log.info("video cancelled: deleted %s", self.path)
 
 
 def key_listener(keyboard, on_press):
@@ -762,12 +934,14 @@ class App(QtCore.QObject):
         self.countdown = None  # running Countdown (F-75)
         self.steps = None     # running StepsRecorder
         self.scroll = None    # running ScrollRecorder (F-73)
+        self.video = None     # running VideoRecorder (F-88)
         self.box = None
         self.editor = Editor(settings, settings_path, self.out)
         self.editor.problem.connect(self.warn)
         self.restore_editor = False  # the editor was hidden for a capture (F-06)
         QtWidgets.QApplication.instance().aboutToQuit.connect(self.editor.leave)  # Quit saves like closing
         QtWidgets.QApplication.instance().aboutToQuit.connect(self.editor.stop_ocr)  # F-70: no process or temp file left
+        QtWidgets.QApplication.instance().aboutToQuit.connect(lambda: self.video and self.video.finish())  # F-88
 
         self.dialog = None    # open SettingsDialog
         menu = QtWidgets.QMenu()
@@ -845,7 +1019,7 @@ class App(QtCore.QObject):
 
     def busy(self):
         """Something a restart would take away from the user."""
-        return bool(self.selector or self.countdown or self.steps or self.scroll or self.restore_editor
+        return bool(self.selector or self.countdown or self.steps or self.scroll or self.video or self.restore_editor
                     or self.editor.isVisible() or self.editor.ocr or self.menu.isVisible()
                     or (self.dialog and self.dialog.isVisible()) or (self.box and self.box.isVisible()))
 
@@ -854,12 +1028,9 @@ class App(QtCore.QObject):
         check tells the user."""
         exe = autostart.program()
         args, folder = ([exe], None) if exe else ([sys.executable, "-m", "screenshot"], Path(__file__).parent.parent)
-        env = dict(os.environ, **{RESTARTED_FOR: json.dumps(monitors)})
+        env = dict(outside_env(), **{RESTARTED_FOR: json.dumps(monitors)})
         if exe:  # PyInstaller: the new process must not take this one's unpacked files and libraries for its own
             env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
-            env.pop("LD_LIBRARY_PATH", None)
-            if original := env.pop("LD_LIBRARY_PATH_ORIG", None):
-                env["LD_LIBRARY_PATH"] = original
         log.info("restarting for the monitors %s: %s", monitors, args)
         self.release()  # the new process reserves the same hotkeys
         try:
@@ -972,6 +1143,8 @@ class App(QtCore.QObject):
             self.actions[mode].setText(f"{label}\t{keys[mode]}")
         if self.steps is not None:
             self.steps_action.setText(f"Stop steps\t{keys['steps']}")
+        if self.video is not None:
+            self.actions["video"].setText(f"Stop video\t{keys['video']}")
 
     def open_settings(self):
         if self.dialog is None or not self.dialog.isVisible():
@@ -1050,6 +1223,8 @@ class App(QtCore.QObject):
         log.info("open editor requested")
         if self.steps is not None or self.scroll is not None:
             log.info("open editor ignored: a step recording or scrolling capture is running")
+        elif self.video is not None:
+            log.info("open editor ignored: a video recording is running")
         elif self.countdown is not None:
             log.info("open editor ignored: a countdown is running")
         elif self.selector is not None or self.restore_editor:  # restore_editor: hidden for a capture starting now
@@ -1080,16 +1255,19 @@ class App(QtCore.QObject):
             else:
                 log.info("%s ignored: a scrolling capture is running", mode)
             return
-        if self.steps is not None:
-            if mode == "steps":
-                self.stop_steps()
-            else:  # an overlay over the region would itself turn into step images
-                log.info("%s ignored: a step recording is running", mode)
-                self.tray.showMessage("screenshot", "A step recording is running. Stop it first with "
-                                      f"{self.settings['hotkeys']['steps']}, the tray menu"
-                                      + (" or its Stop button." if self.steps.control.isVisible() else "."))
+        for own, name, recorder, stop in (("steps", "step", self.steps, self.stop_steps),
+                                          ("video", "video", self.video, self.stop_video)):
+            if recorder is None:
+                continue
+            if mode == own:
+                stop()
+            else:  # an overlay over the region would itself be recorded
+                log.info("%s ignored: a %s recording is running", mode, name)
+                self.tray.showMessage("screenshot", f"A {name} recording is running. Stop it first with "
+                                      f"{self.settings['hotkeys'][own]}, the tray menu"
+                                      + (" or its Stop button." if recorder.control.isVisible() else "."))
             return
-        if self.editor.isVisible():  # F-06: never in the image; hidden through a whole Steps recording
+        if self.editor.isVisible():  # F-06: never in the image; hidden through a whole Steps or video recording
             self.editor.hide()
             self.restore_editor = True
             QtCore.QTimer.singleShot(HIDE_DELAY_MS, lambda: self.capture(mode))
@@ -1122,7 +1300,7 @@ class App(QtCore.QObject):
             windows = [r for r in (logical_rect(n, scales) for n in native) if r is not None]
             log.info("window: %d windows listed, %d of them on a screen", len(native), len(windows))
             self.selector = ScreenPicker(screens, windows)
-        else:  # region, delay, text, steps, scroll
+        else:  # region, delay, text, steps, video, scroll
             self.selector = RegionSelector(pointer_screen())
         selector = self.selector
         selector.done.connect(lambda pixmap: self.selection_done(pixmap, mode, selector))
@@ -1145,6 +1323,8 @@ class App(QtCore.QObject):
             self.editor_back()
         elif mode == "steps":
             self.start_steps(selector.screen_, selector.sel)
+        elif mode == "video":
+            self.start_video(selector.screen_, selector.sel)
         elif mode == "scroll":
             self.start_scroll(selector.screen_, selector.sel, pixmap)
         elif mode == "text":  # F-74: no file, no editor; it comes back if it was open
@@ -1263,7 +1443,8 @@ class App(QtCore.QObject):
         steps = self.steps
         if steps.n:
             steps.quiet_until = float("inf")  # a click on the question is no step
-            yes = self.ask_cancel(steps.n)
+            yes = self.ask_cancel(f"Discard this step recording? Its {steps.n} image{'' if steps.n == 1 else 's'} and"
+                                  " folder are deleted.")
             steps.quiet_until = time.monotonic()  # also for its click still on the way from the listener
             if not yes or self.steps is not steps:  # kept, or stopped by the shortcut meanwhile
                 log.info("steps cancel %s", "declined" if not yes else "dropped: the recording already stopped")
@@ -1280,10 +1461,73 @@ class App(QtCore.QObject):
                       f"\n\n{getattr(e, 'strerror', None) or e}")
         self.editor_back()
 
-    def ask_cancel(self, n):
-        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, "screenshot",
-                                    f"Discard this step recording? Its {n} image{'' if n == 1 else 's'} and"
-                                    " folder are deleted.",
+    def start_video(self, screen, sel):
+        """F-88: record the logical rect `sel` on `screen`."""
+        try:
+            self.video = VideoRecorder(screen, sel, self.out)
+        except Exception:
+            log.exception("could not start the video recording in %s", self.out)
+            self.warn(f"The video recording could not start.\n\nDetails: {self.settings_path.parent / 'screenshot.log'}")
+            self.editor_back()
+            return
+        self.video.failed.connect(self.stop_video)
+        self.video.control.stop.clicked.connect(self.stop_video)
+        self.video.control.cancel.clicked.connect(self.cancel_video)
+        self.update_menu()
+        if self.video.control.isHidden():  # as for Steps
+            self.tray.showMessage("screenshot", "The region leaves no room for the video control window. Stop the"
+                                  f" recording with {self.settings['hotkeys']['video']} or the tray menu.")
+
+    def stop_video(self):
+        """F-88: shortcut, tray entry, Stop button, or a recording that failed; what there is is kept."""
+        video, self.video = self.video, None
+        if video is None:  # e.g. Stop clicked while the recording just failed
+            return
+        self.update_menu()
+        try:
+            path, why = video.finish(), video.writer and video.writer.error
+        except OSError as e:
+            log.exception("could not complete the video %s", video.path)
+            path, why = None, e
+        self.editor_back()
+        if path is None:
+            self.warn("No video was saved" + (f": {why}" if why else ", because the screen could not be recorded.")
+                      + f"\n\nDetails: {self.settings_path.parent / 'screenshot.log'}")
+            return
+        if why:
+            self.warn(f"The video {path.name} ends early: {why}\n\n"
+                      f"Details: {self.settings_path.parent / 'screenshot.log'}")
+        else:
+            self.tray.showMessage("screenshot", f"Video saved: {path}")
+        open_folder(path.parent)
+
+    def cancel_video(self):
+        """F-88 Cancel: ask, then discard. The recording pauses, so that the question is not in the video."""
+        video = self.video
+        running = not video.paused
+        if running:
+            video.toggle_pause()
+        yes = self.ask_cancel("Discard this video recording? The video is deleted.")
+        if self.video is not video:
+            log.info("video cancel dropped: the recording already stopped")
+            return
+        if not yes:
+            log.info("video cancel declined")
+            if running and video.paused:
+                video.toggle_pause()
+            return
+        self.video = None
+        self.update_menu()
+        try:
+            video.cancel()
+        except OSError as e:
+            log.exception("video cancelled, but could not delete %s", video.path)
+            self.warn(f"The video recording was cancelled, but its file could not be deleted:\n{video.path}"
+                      f"\n\n{e.strerror or e}")
+        self.editor_back()
+
+    def ask_cancel(self, question):
+        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, "screenshot", question,
                                     QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.No)
         box.setDefaultButton(QtWidgets.QMessageBox.StandardButton.No)
         box.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)  # above the control window

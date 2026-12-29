@@ -291,9 +291,9 @@ def test_grab_logs_what_a_blank_capture_needs(qapp, caplog):
 def test_tray_menu_offers_all_modes(qapp, tmp_path, monkeypatch):
     a = make_app(tmp_path, monkeypatch)
     labels = [act.text() for act in a.menu.actions() if act.text()]
-    assert labels[:9] == ["Region\tCtrl+Alt+R", "Delayed region\tCtrl+Alt+D", "Repeat last region\tCtrl+Alt+G",
-                          "Region as text\tCtrl+Alt+O", "Window\tCtrl+Alt+W", "Fullscreen\tCtrl+Alt+F", "Steps\tCtrl+Alt+S",
-                          "Scrolling\tCtrl+Alt+L", "Open editor\tCtrl+Alt+E"]
+    assert labels[:10] == ["Region\tCtrl+Alt+R", "Delayed region\tCtrl+Alt+D", "Repeat last region\tCtrl+Alt+G",
+                           "Region as text\tCtrl+Alt+O", "Window\tCtrl+Alt+W", "Fullscreen\tCtrl+Alt+F", "Steps\tCtrl+Alt+S",
+                           "Video\tCtrl+Alt+V", "Scrolling\tCtrl+Alt+L", "Open editor\tCtrl+Alt+E"]
 
 
 # --- region as text (F-74) ------------------------------------------------------------------
@@ -1144,7 +1144,7 @@ class ReservingHotkeys(QtCore.QObject):
 
 
 NEW_KEYS = {"region": "Ctrl+Shift+1", "window": "Ctrl+Shift+2", "fullscreen": "Ctrl+Shift+3", "steps": "Ctrl+Shift+4",
-            "scroll": "Ctrl+Shift+6", "editor": "Ctrl+Shift+5", "text": "Ctrl+Shift+7", "last": "Ctrl+Shift+8", "delay": "Ctrl+Shift+9"}
+            "video": "Ctrl+Shift+0", "scroll": "Ctrl+Shift+6", "editor": "Ctrl+Shift+5", "text": "Ctrl+Shift+7", "last": "Ctrl+Shift+8", "delay": "Ctrl+Shift+9"}
 
 
 @pytest.fixture
@@ -1182,9 +1182,9 @@ def test_changed_shortcuts_work_at_once_and_are_stored(settings_app, tmp_path):
     a = settings_app
     assert apply(a, tmp_path) == []
     assert ReservingHotkeys.active == NEW_KEYS and a.settings["hotkeys"] == NEW_KEYS
-    assert [act.text() for act in a.menu.actions()][:9] == [
+    assert [act.text() for act in a.menu.actions()][:10] == [
         "Region\tCtrl+Shift+1", "Delayed region\tCtrl+Shift+9", "Repeat last region\tCtrl+Shift+8", "Region as text\tCtrl+Shift+7", "Window\tCtrl+Shift+2", "Fullscreen\tCtrl+Shift+3",
-        "Steps\tCtrl+Shift+4", "Scrolling\tCtrl+Shift+6", "Open editor\tCtrl+Shift+5"]
+        "Steps\tCtrl+Shift+4", "Video\tCtrl+Shift+0", "Scrolling\tCtrl+Shift+6", "Open editor\tCtrl+Shift+5"]
     a.hotkeys.triggered.emit("region")  # the new object is connected
     assert a.selector is not None
     QtTest.QTest.keyClick(a.selector, Qt.Key.Key_Escape)
