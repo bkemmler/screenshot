@@ -596,6 +596,25 @@ class StepsRecorder(QtCore.QObject):
         return remove_steps_dir(self.folder, self.out)
 
 
+def key_listener(keyboard, on_press):
+    """pynput's listener for Esc, not started. On macOS one without the keyboard layout: pynput asks for it
+    in the listener thread, but recent macOS allows that only in the main thread and ends the whole program
+    without a message (client, 2026-12-29). Overrides private methods of pynput 1.8 (pinned in uv.lock);
+    test_mac_esc_listener_never_asks_for_the_layout checks it on the build Mac."""
+    if sys.platform != "darwin":
+        return keyboard.Listener(on_press=on_press)
+    from Quartz import CGEventGetIntegerValueField, kCGEventKeyDown, kCGKeyboardEventKeycode
+
+    class EscListener(keyboard.Listener):
+        def _run(self):
+            super(keyboard.Listener, self)._run()  # past keyboard.Listener._run, which asks for the layout
+
+        def _handle_message(self, _proxy, event_type, event, _refcon, injected):
+            if event_type == kCGEventKeyDown and CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode) == 0x35:
+                self.on_press(keyboard.Key.esc, injected)
+    return EscListener(on_press=on_press)
+
+
 class ScrollRecorder(QtCore.QObject):
     """Scrolling capture of the logical rect `sel` on `screen` (F-73): puts the pointer in the
     middle, scrolls down with synthesized wheel steps and joins the images (core.Stitcher) until
@@ -632,7 +651,7 @@ class ScrollRecorder(QtCore.QObject):
             self.hint.show()
         self.esc.connect(lambda: self.stop("Esc"))
         self.clicked.connect(lambda: self.stop("mouse click"))
-        self.listener = keyboard.Listener(on_press=self._pynput_key)
+        self.listener = key_listener(keyboard, self._pynput_key)
         self.listener.start()
         # the click also reaches the application; the capture stops before its next image
         self.clicks = mouse.Listener(on_click=lambda x, y, button, pressed: pressed and self.clicked.emit())

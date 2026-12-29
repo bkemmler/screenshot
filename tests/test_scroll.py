@@ -241,6 +241,47 @@ def test_the_user_stops_and_keeps_what_was_captured(desk, how):
     desk.app.editor.hide()
 
 
+def test_esc_listener_on_macos_skips_the_keyboard_layout(monkeypatch):
+    """Client, 2026-12-29: Scrolling ended the whole app, because pynput asks for the layout in its thread."""
+    ran, pressed = [], []
+
+    class Mixin:
+        def _run(self):
+            ran.append("tap")
+
+    class Listener(Mixin):
+        def __init__(self, on_press):
+            self.on_press = lambda key, injected: on_press(key)
+
+        def _run(self):
+            raise AssertionError("asks for the keyboard layout: macOS ends the program")
+    keyboard = types.SimpleNamespace(Listener=Listener, Key=types.SimpleNamespace(esc=types.SimpleNamespace(name="esc")))
+    monkeypatch.setitem(sys.modules, "Quartz", types.SimpleNamespace(
+        kCGEventKeyDown=10, kCGKeyboardEventKeycode=9, CGEventGetIntegerValueField=lambda event, field: event))
+    monkeypatch.setattr(app_module.sys, "platform", "darwin")
+    listener = app_module.key_listener(keyboard, pressed.append)
+    listener._run()
+    for event_type, code in ((10, 0x00), (11, 0x35), (12, 0x35), (10, 0x35)):  # A, Esc released, flags, Esc pressed
+        listener._handle_message(None, event_type, code, None, False)
+    assert ran == ["tap"] and pressed == [keyboard.Key.esc]
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the real pynput listener of macOS")
+def test_mac_esc_listener_never_asks_for_the_layout(monkeypatch):
+    from pynput import keyboard
+    from pynput.keyboard import _darwin
+    from Quartz import CGEventCreateKeyboardEvent, kCGEventKeyDown
+    asked, pressed = [], []
+    monkeypatch.setattr(_darwin, "keycode_context", lambda: asked.append(1))
+    listener = app_module.key_listener(keyboard, pressed.append)
+    listener.start()
+    listener.wait()  # the event tap is up, or refused without the permission
+    listener._handle_message(None, kCGEventKeyDown, CGEventCreateKeyboardEvent(None, 0x35, True), None, False)
+    listener.stop()
+    listener.join(5)
+    assert not asked and not listener.is_alive() and pressed == [keyboard.Key.esc]
+
+
 def test_pointer_reported_elsewhere_than_set_still_scrolls(desk, monkeypatch):
     """X11 with several screens: QCursor.pos() did not return the point given to setPos."""
     monkeypatch.setattr(app_module.QtGui.QCursor, "setPos",
