@@ -289,6 +289,16 @@ def test_settings_last_region(qapp, tmp_path, caplog):
         assert load_settings(path)["last_region"] is None and "last_region needs" in caplog.text
 
 
+def test_settings_microphone(qapp, tmp_path, caplog):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"microphone": {"id": "usb-1", "name": "Headset"}}), encoding="utf-8")
+    assert load_settings(path)["microphone"] == {"id": "usb-1", "name": "Headset"} and not caplog.text
+    for bad in ("usb-1", {"id": "usb-1"}, {"id": 1, "name": "Headset"}, {"id": "", "name": "Headset"}):
+        caplog.clear()
+        path.write_text(json.dumps({"microphone": bad}), encoding="utf-8")
+        assert load_settings(path)["microphone"] is None and "microphone needs" in caplog.text
+
+
 def test_settings_strip_size(qapp, tmp_path, caplog):
     path = tmp_path / "settings.json"
     path.write_text(json.dumps({"editor": {"strip": 240}}), encoding="utf-8")

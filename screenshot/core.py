@@ -79,6 +79,7 @@ def default_settings():
                         "fullscreen": "Ctrl+Alt+F", "steps": "Ctrl+Alt+S", "video": "Ctrl+Alt+V", "scroll": "Ctrl+Alt+L",
                         "editor": "Ctrl+Alt+E"},
             "hotkey_codes": {},  # F-82: {text of a recorded hotkey: native key code}
+            "microphone": None,  # F-91: {"id": the system's, "name": shown}, None: the system's default
             "steps": {"ring": True, "number": True},  # click mark in step images (F-14)
             "editor": {"always_on_top": False,  # F-27
                        "strip": THUMBS[0][0],  # F-62: thumbnail width
@@ -173,6 +174,11 @@ def load_settings(path):
         result["hotkey_codes"] = codes
     else:
         log.error("settings: hotkey_codes must map hotkeys to key codes, ignored")
+    mic = data.get("microphone")
+    if isinstance(mic, dict) and all(isinstance(mic.get(k), str) and mic[k] for k in ("id", "name")):
+        result["microphone"] = {"id": mic["id"], "name": mic["name"]}
+    elif mic is not None:
+        log.error("settings: microphone needs an id and a name, using the system's default")
     steps = data.get("steps", {})
     if not isinstance(steps, dict):
         log.error("settings: steps must be an object, using defaults")

@@ -2,6 +2,7 @@
 import sys
 import threading
 import time
+from functools import partial
 
 from .core import log
 
@@ -10,11 +11,20 @@ BLOCK = RATE // 50  # 20 ms
 REOPEN_AFTER = 5  # seconds: a source that fails again sooner than this is given up
 
 
-def open_stream(names):
-    """One stream with the sources `names` mixed. Raises an exception if one is missing or not allowed.
+def microphones():
+    """The microphones connected now as [(id, name)], and the id of the system's default one. Raises an
+    exception if the system has no sound service."""
+    import capture_system_or_process_audio as cap
+    return [(d.device_id, d.name or d.device_id) for d in cap.input_devices()], cap.default_input_device_id()
+
+
+def open_stream(names, microphone=None):
+    """One stream with the sources `names` mixed. `microphone` is the id of the one to use (F-91), None
+    follows the system's default as the system sound does. Raises an exception if one is missing or not allowed.
     macOS asks for the permission here and waits for the answer."""
     import capture_system_or_process_audio as cap  # only when it is needed
-    make = {"microphone": cap.microphone, "system": cap.default_output}  # both follow the system's default device
+    make = {"microphone": partial(cap.input_device, microphone) if microphone else cap.microphone,
+            "system": cap.default_output}
     # Not the package's PipeWire way: 1.4.2 asks PipeWire for 24 bit in 32 (0x107) where it means 16 bit (0x103),
     # which made noise of every microphone that is not 32 bit float. PipeWire answers PulseAudio clients too.
     backend = "pulseaudio" if sys.platform == "linux" else None
@@ -28,8 +38,8 @@ class Sound:
     Both are called in that thread. A source is open only while it is on, so the system's
     microphone sign is honest. Python's garbage collection must be off meanwhile, see VideoWriter."""
 
-    def __init__(self, sink, lost):
-        self.sink, self.lost = sink, lost
+    def __init__(self, sink, lost, microphone=None):
+        self.sink, self.lost, self.microphone = sink, lost, microphone
         self.wanted = ()  # sorted names
         self.lock = threading.Lock()  # for `wanted`, changed by both threads
         self.wake = threading.Event()
@@ -65,7 +75,7 @@ class Sound:
         if wanted != self.active:
             try:
                 # opened before the old one closes: no gap, and after an error the old one goes on
-                self._replace(open_stream(wanted) if wanted else None, wanted)
+                self._replace(open_stream(wanted, self.microphone) if wanted else None, wanted)
             except Exception as e:
                 log.exception("sound: could not open %s", ", ".join(wanted))
                 self._give_up(set(wanted) - set(self.active) or wanted, e)
@@ -86,12 +96,13 @@ class Sound:
             self._recover(failed)
 
     def _recover(self, failed):
-        """Once with the new default device, e.g. after a headset was unplugged; otherwise go on without."""
+        """Once, with the new default device if none was chosen, e.g. after a headset was unplugged; otherwise
+        go on without."""
         error = None
         if time.monotonic() - self.reopened >= REOPEN_AFTER:
             self.reopened = time.monotonic()
             try:
-                self._replace(open_stream(self.active), self.active)
+                self._replace(open_stream(self.active, self.microphone), self.active)
                 return
             except Exception as e:
                 log.exception("sound: could not reopen %s", ", ".join(self.active))

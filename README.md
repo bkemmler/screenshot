@@ -1,7 +1,7 @@
 # screenshot
 
 Screen capture tool for Linux (X11), macOS and Windows: press a hotkey, capture, annotate,
-paste. It runs in the tray and needs no installation. **Version 1.19.1**
+paste. It runs in the tray and needs no installation. **Version 1.20.0**
 
 ![The editor with a frame, an arrow, a number, a text and a blurred column; the strip of recent captures below](docs/images/editor.png)
 
@@ -341,7 +341,8 @@ Video records one region as a film, with sound if you want:
 
 - **Sound:** what is switched on is mixed into one track, in step with the images; what is off is silent
   there. screenshot uses the standard microphone and the standard output of the system, also when you
-  change them meanwhile. A device is open only while its switch is on. If one cannot be opened, is not
+  change them meanwhile. In the [settings](#settings-dialog) you can choose another microphone and
+  **test** it; a chosen one is never replaced by another. A device is open only while its switch is on. If one cannot be opened, is not
   allowed or is unplugged without a replacement, its switch goes off, a tray message says so and the
   video goes on. Linux needs PulseAudio 15 or newer, or PipeWire with its PulseAudio service
   (`pipewire-pulse`), and `libpulse`, which desktops have. On macOS a refused
@@ -625,7 +626,7 @@ also when you cancel the capture.
 
 Tray > **Settings...** opens it. **Save** applies everything at once, without a restart:
 
-![The settings dialog: capture folder, shortcuts, Steps click mark and autostart](docs/images/settings.png)
+![The settings dialog: capture folder, shortcuts, Steps click mark, microphone and autostart](docs/images/settings.png)
 
 | Field | Meaning |
 |---|---|
@@ -633,6 +634,7 @@ Tray > **Settings...** opens it. **Save** applies everything at once, without a 
 | Region / Delayed region / Repeat last region / Region as text / Window / Fullscreen / Steps / Video / Scrolling / Open editor shortcut | Click the field (or `Tab` into it) and press the keys; the first usable combination counts, `Esc` cancels. **Reset to default** brings the original one back. |
 | Countdown of Delayed region | Whole seconds, 1 to 30. |
 | Steps click mark | Ring around the click and step number, independently. A running recording uses them from its next image on; they can also be switched in its [control window](#steps). |
+| Microphone for videos | The one used from the next video on: the system's default or one of the connected ones, read when the dialog opens. One that is not connected stays in the list and is marked; a video then goes on without the microphone and says so. **Test** records 5 seconds of the microphone shown (also before Save) with a level bar, says whether it is too loud or almost nothing arrives, plays the recording and deletes it. **Stop** or closing the dialog ends the test; during a video it is off. screenshot does not change the level: do that in the sound settings of your system. |
 | Autostart | Start screenshot when you log in, see [Autostart](#autostart). |
 
 Which keys work as a shortcut:
@@ -648,7 +650,7 @@ Which keys work as a shortcut:
 (use tray > Stop steps or Stop video). Save applies the new ones, Cancel brings the old ones back. If a new
 combination is taken by another program, a message says which, **all previous shortcuts stay
 valid**, and the dialog stays open for a correction; the shortcuts work again once it is
-closed. The other values (folder, countdown, click mark, autostart) are saved even then, and
+closed. The other values (folder, countdown, click mark, microphone, autostart) are saved even then, and
 Cancel does not take them back. A shortcut you did not change does not stop Save when another
 program holds it; a message names it once. The tray menu always shows the shortcuts of the
 settings. If the autostart entry or writing `settings.json` fails, the message says so and the
@@ -658,7 +660,7 @@ On Linux with two keyboard layouts, a shortcut lies on the key of the layout tha
 the program starts or the settings dialog closes. Switching the layout later does not move it.
 
 Invalid values (relative folder, unknown key, the same shortcut twice) change nothing. The
-dialog writes only `capture_dir`, `hotkeys`, `hotkey_codes`, `delay` and `steps` into `settings.json` and keeps every
+dialog writes only `capture_dir`, `hotkeys`, `hotkey_codes`, `delay`, `microphone` and `steps` into `settings.json` and keeps every
 other entry (the editor's, the last region, and keys of newer versions). If `settings.json` cannot be read
 (broken by hand), it is **not** overwritten: the changes apply until Quit and a message
 says the file has to be fixed or deleted. Errors are logged with the full message.
@@ -732,6 +734,7 @@ an update:
     "editor": "Ctrl+Alt+E"
   },
   "hotkey_codes": {},
+  "microphone": null,
   "steps": {
     "ring": true,
     "number": true
@@ -754,6 +757,8 @@ an update:
   (x, y, width, height from the screen's top left corner, before scaling).
 - `permissions_asked`: macOS only, the version in which you clicked **Later** in the permissions
   window. Set it to `null` to see the window again while a permission is missing.
+- `microphone`: written by the settings dialog, `null` for the system's default, else the system's id
+  and the name of the chosen one, e.g. `{"id": "alsa_input.usb-...", "name": "Headset"}`.
 - `steps.ring` / `steps.number`: `true` or `false`; switch the click ring and the step
   number in Steps images on or off independently.
 - `editor`: written by the editor itself whenever you change a tool style, Always on

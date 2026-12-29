@@ -106,6 +106,9 @@ def main():
     # the real text names this machine's paths; a neutral one keeps them out of the README
     dialog.autostart.setEnabled(True)
     dialog.autostart_state.setText("Off: there is no autostart entry.\nEntry: ~/.config/autostart/screenshot.desktop")
+    dialog.microphone.box.clear()  # nor this computer's microphones
+    dialog.microphone.box.addItem("System default (now Headset)", None)
+    dialog.microphone.say("")
     dialog.show()
     save(dialog, target / "settings.png")
 

@@ -124,9 +124,10 @@ class Stream:
 @pytest.fixture
 def devices(monkeypatch):
     """The streams opened, and the sources that cannot be opened."""
-    d = types.SimpleNamespace(streams=[], missing=set())
+    d = types.SimpleNamespace(streams=[], missing=set(), microphones=[])
 
-    def open_stream(names):
+    def open_stream(names, microphone=None):
+        d.microphones.append(microphone)
         if d.missing & set(names):
             raise PermissionError("access denied")
         d.streams.append(Stream(names))
@@ -246,6 +247,18 @@ def test_a_refused_microphone_is_told_and_the_video_goes_on(desk, devices, monke
     assert len(read(video.path)[0]) > 5
 
 
+def test_the_chosen_microphone_is_used_and_named(desk, devices):  # noqa: F811
+    desk.app.settings["microphone"] = {"id": "usb-1", "name": "Headset"}  # F-91
+    video = start(desk, begin=False)
+    video.control.marks["microphone"].click()
+    wait_for(lambda: devices.streams)
+    devices.missing = {"microphone"}  # unplugged: no other one instead of the chosen one
+    devices.streams[0].broken = ("microphone",)
+    wait_for(lambda: any("Microphone (Headset) could not be recorded: access denied" in m for m in desk.messages))
+    assert devices.microphones == ["usb-1", "usb-1"] and not video.control.marks["microphone"].isChecked()
+    video.control.cancel.click()
+
+
 def test_cancel_before_start_closes_the_microphone(desk, devices):  # noqa: F811
     video = start(desk, begin=False)
     video.control.marks["microphone"].click()
@@ -264,6 +277,9 @@ def test_linux_does_not_use_the_pipewire_way(monkeypatch, platform, backend):
     monkeypatch.setattr(cap, "capture", lambda targets, **options: asked.extend(targets))
     sound_module.open_stream(("microphone", "system"))
     assert [t.backend and t.backend.name for t in asked] == [backend, backend]
+    asked.clear()
+    sound_module.open_stream(("microphone",), "usb-1")  # F-91
+    assert [(t.device_id, t.backend and t.backend.name) for t in asked] == [("usb-1", backend)]
 
 
 def test_the_package_has_what_open_stream_uses():

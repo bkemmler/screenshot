@@ -19,6 +19,7 @@ from .core import (DELAYS, LABELS, Stitcher, config_dir, control_pos, crop, defa
                    log, logical_rect, make_steps_dir, new_file, remove_steps_dir, save_png, save_step, setup_logging,
                    update_settings, window_at)
 from .hotkeyedit import HotkeyEdit
+from .microphone import MicrophoneChoice
 
 if sys.platform == "win32":
     from . import hotkeys_win as hotkeys
@@ -630,15 +631,16 @@ def draw_pointer(p, pos, scale):
 
 class VideoRecorder(QtCore.QObject):
     """Video of the logical rect `sel` on `screen` (F-88). Every image carries the time it was taken at, so a
-    slow computer makes fewer images, never a wrong running time; pauses are left out."""
+    slow computer makes fewer images, never a wrong running time; pauses are left out. `microphone` is
+    settings["microphone"] (F-91)."""
     failed = QtCore.Signal()  # no further images possible; details in the log
     problem = QtCore.Signal(str)  # user-readable message
     sound_lost = QtCore.Signal(tuple, object)  # from the sound thread, so queued to this one: names, exception or None
 
-    def __init__(self, screen, sel, out):
+    def __init__(self, screen, sel, out, microphone=None):
         super().__init__()
         from .video import VideoWriter  # loads FFmpeg, so only when it is needed
-        self.new_writer = VideoWriter
+        self.new_writer, self.microphone = VideoWriter, microphone
         self.screen, self.sel = screen, sel
         self.rect = sel.translated(screen.geometry().topLeft())  # global logical
         self.writer = None  # from the first image on, which decides the size in pixels
@@ -739,7 +741,7 @@ class VideoRecorder(QtCore.QObject):
         if self.sound is None:
             from .sound import Sound
             gc.disable()  # until _close(): not in the sound thread either, see VideoWriter
-            self.sound = Sound(self.add_sound, self.sound_lost.emit)
+            self.sound = Sound(self.add_sound, self.sound_lost.emit, self.microphone and self.microphone["id"])
         self.sounds[name] = on
         self.sound.switch(name, on)
         self.control.show_mark(self.sounds)
@@ -753,7 +755,8 @@ class VideoRecorder(QtCore.QObject):
     def on_sound_lost(self, names, error):
         self.sounds.update({n: False for n in names})
         self.control.show_mark(self.sounds)
-        what = " and ".join(label for key, label, _ in SOUNDS if key in names)
+        what = " and ".join(label + (f" ({self.microphone['name']})" if key == "microphone" and self.microphone else "")
+                            for key, label, _ in SOUNDS if key in names)
         self.problem.emit(
             f"{what} could not be recorded" + (f": {error}" if error else "") + ". The video goes on without it."
             + (" macOS: allow screenshot in System Settings > Privacy & Security > "
@@ -1182,7 +1185,7 @@ class App(QtCore.QObject):
         self.dialog.raise_()
         self.dialog.activateWindow()
 
-    def apply_settings(self, capture_dir, keys, delay, steps, autostart_on, codes={}):
+    def apply_settings(self, capture_dir, keys, delay, steps, autostart_on, codes={}, microphone=None):
         """Settings dialog (F-51): check the values, apply them at once (F-41) and store them,
         keeping every other key of the settings file. `codes`: key codes of recorded hotkeys
         (F-82). Returns user-readable errors; empty if everything went through. Invalid values
@@ -1204,13 +1207,14 @@ class App(QtCore.QObject):
         self.out = self.editor.out = out
         self.settings["capture_dir"] = capture_dir
         self.settings["delay"] = delay
+        self.settings["microphone"] = microphone  # F-91: from the next video on
         self.settings["steps"].update(steps)  # in place: a running recording uses this dict (F-86)
         if self.steps is not None:
             self.steps.control.show_mark(self.settings["steps"])
         if self.editor.isVisible():
             self.editor.refresh_strip()  # F-26 lists the new folder
         errors += self.set_autostart(autostart_on)
-        changes = {k: self.settings[k] for k in ("capture_dir", "hotkeys", "hotkey_codes", "delay", "steps")}
+        changes = {k: self.settings[k] for k in ("capture_dir", "hotkeys", "hotkey_codes", "delay", "microphone", "steps")}
         try:
             update_settings(self.settings_path, changes)
             log.info("settings saved: %s", changes)
@@ -1491,8 +1495,10 @@ class App(QtCore.QObject):
 
     def start_video(self, screen, sel):
         """F-88: record the logical rect `sel` on `screen`."""
+        if self.dialog is not None:
+            self.dialog.microphone.stop()  # F-91: its end would allow the garbage collection during the video
         try:
-            self.video = VideoRecorder(screen, sel, self.out)
+            self.video = VideoRecorder(screen, sel, self.out, self.settings["microphone"])
         except Exception:
             log.exception("could not start the video recording in %s", self.out)
             self.warn(f"The video recording could not start.\n\nDetails: {self.settings_path.parent / 'screenshot.log'}")
@@ -1602,7 +1608,7 @@ class App(QtCore.QObject):
 
 
 class SettingsDialog(QtWidgets.QDialog):
-    """Settings (F-51): capture folder, shortcuts, Steps click mark, autostart. Save applies
+    """Settings (F-51): capture folder, shortcuts, Steps click mark, microphone, autostart. Save applies
     everything at once (F-41); after an error the dialog stays open and shows it."""
 
     def __init__(self, app):
@@ -1642,6 +1648,9 @@ class SettingsDialog(QtWidgets.QDialog):
         self.number.setChecked(s["steps"]["number"])
         form.addRow("Steps click mark", self.ring)
         form.addRow("", self.number)
+        self.microphone = MicrophoneChoice(s["microphone"], lambda: app.video is not None)
+        self.finished.connect(self.microphone.stop)
+        form.addRow("Microphone for videos", self.microphone)
         self.autostart = QtWidgets.QCheckBox("Start screenshot when I log in")
         self.autostart_state = QtWidgets.QLabel()
         self.autostart_state.setWordWrap(True)
@@ -1719,7 +1728,7 @@ class SettingsDialog(QtWidgets.QDialog):
         errors = self.app.apply_settings(
             self.folder.text().strip(), {mode: edit.spec for mode, edit in self.keys.items()},
             self.delay.value(), {"ring": self.ring.isChecked(), "number": self.number.isChecked()},
-            self.autostart.isChecked(), codes)
+            self.autostart.isChecked(), codes, self.microphone.chosen())
         self.show_autostart()
         if errors:
             self.app.release()  # F-82: Save has reserved the hotkeys; the dialog stays open, so pause them again
