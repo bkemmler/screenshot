@@ -1,7 +1,7 @@
 # screenshot
 
 Screen capture tool for Linux (X11), macOS and Windows: press a hotkey, capture, annotate,
-paste. It runs in the tray and needs no installation. **Version 1.18.1**
+paste. It runs in the tray and needs no installation. **Version 1.19.0**
 
 ![The editor with a frame, an arrow, a number, a text and a blurred column; the strip of recent captures below](docs/images/editor.png)
 
@@ -21,11 +21,11 @@ The pictures in this README show a made-up application, not real data
 | Window | `Ctrl+Alt+W` | Click a window to capture it with its title bar |
 | Fullscreen | `Ctrl+Alt+F` | Capture a whole screen; with several screens, click the one you want |
 | [Steps](#steps) | `Ctrl+Alt+S` | Record a click-by-click guide: one image per click, with the click marked and numbered |
-| [Video](#video) | `Ctrl+Alt+V` | Record an area as MP4 video with the mouse pointer, with pause; no sound yet |
+| [Video](#video) | `Ctrl+Alt+V` | Record an area as MP4 video with the mouse pointer, with pause, and with microphone and system sound if you switch them on |
 | [Scrolling](#scrolling) | `Ctrl+Alt+L` | Scroll a long page or document and join it into one tall image |
 
-**Edit:** each capture except Region as text and Video opens in the [editor](#editor); a Steps recording opens
-when it stops. `Ctrl+Alt+E` opens the editor at any time.
+**Edit:** each capture except Region as text opens in the [editor](#editor); a Steps recording or a video opens
+when it stops (a video can be played from there, not edited). `Ctrl+Alt+E` opens the editor at any time.
 
 | Feature | What it does |
 |---|---|
@@ -38,7 +38,7 @@ when it stops. `Ctrl+Alt+E` opens the editor at any time.
 | Copy text | Copy the text of the image; the recognition is built in and runs on your computer |
 | Paste | Open an image from the clipboard, or an image file copied in the file manager |
 | Zoom | Up to 800 %, with keys or `Ctrl` + wheel |
-| Strip | Browse all earlier captures below the image, open them, drag them into another program or move them to the trash |
+| Strip | Browse all earlier captures and videos below the image, open them, double-click a video to play it, drag them into another program or move them to the trash |
 
 **Everyday use**
 
@@ -145,8 +145,9 @@ when all are on, click **Quit screenshot** and start it again.
 | Screen Recording (macOS 15+: "Screen & System Audio Recording") | all captures | captures show only the desktop background |
 | Accessibility | Scrolling (sends mouse wheel steps) | a message, only the visible region is saved |
 | Input Monitoring | Steps (sees your clicks), and stopping Scrolling with `Esc` or a click | Steps makes no images and warns after about 1.5 seconds |
+| Microphone, and system sound under "Screen & System Audio Recording" | sound in [videos](#video); macOS asks when you switch it on for the first time | the video has no sound from that source |
 
-macOS may offer to restart screenshot after you allowed Screen Recording; accept, the window
+The window lists only the first three. macOS may offer to restart screenshot after you allowed Screen Recording; accept, the window
 comes back for the others. If you do not use Steps and Scrolling, click **Later**: without
 Screen Recording the window still comes at every start, for the other two only again with the
 next version. macOS lets only you switch a permission on, no program can do it itself.
@@ -321,30 +322,40 @@ low-level mouse hook; macOS: an event tap, which needs the permissions listed un
 
 ## Video
 
-Video records one region as a film, without sound (planned for the next version):
+Video records one region as a film, with sound if you want:
 
 1. Press `Ctrl+Alt+V` (or tray > Video) and drag the region. A frame appears just outside the region
    and is never in the video. It is orange: the recording waits, so you can prepare what you want to show.
 2. Click **Start**, press `Ctrl+Alt+V` again or choose tray > Start video. The frame turns red. A control window like that of [Steps](#steps) stays on top outside the region, does not take the
-   keyboard focus and can be moved. It shows the running time and three buttons:
+   keyboard focus and can be moved. It shows the running time, two switches and three buttons:
+   - **Microphone** and **system sound** (the two icons; blue means on, a tooltip gives the name and state):
+     both are off at each start. Switch them at any time, also before the start and while paused; see **Sound** below.
    - **Pause** / **Resume**: the pause is missing in the video, and the frame is orange meanwhile.
    - **Stop**: ends the recording, also while paused, like `Ctrl+Alt+V` or tray > Stop video.
    - **Cancel**: asks, then deletes the video. The recording pauses while the question is open.
 
    Before the start, Stop and Cancel end without a question and without a file.
-3. After the stop a tray message names the file `YYYY-MM-DD_HH-MM-SS_video.mp4`, and the capture
-   folder opens in the file manager.
+3. After the stop a tray message names the file `YYYY-MM-DD_HH-MM-SS_video.mp4`, and the [editor](#editor)
+   shows its first image with a play sign. **Double-click** the image, or the video in the strip, to play
+   it in the video player of your system (also the **Play** button or `P`).
 
-- **Format:** MP4 with H.264, in full resolution (one pixel less in width or height if it is odd), up to 30
+- **Sound:** what is switched on is mixed into one track, in step with the images; what is off is silent
+  there. screenshot uses the standard microphone and the standard output of the system, also when you
+  change them meanwhile. A device is open only while its switch is on. If one cannot be opened, is not
+  allowed or is unplugged without a replacement, its switch goes off, a tray message says so and the
+  video goes on. Linux needs PipeWire 0.3.65 or PulseAudio 15 or newer, which desktops have. On macOS a refused
+  permission for the system sound can also show itself as silence, without a message.
+- **Format:** MP4 with H.264 and AAC, in full resolution (one pixel less in width or height if it is odd), up to 30
   images per second. Every image carries its real time: a slow computer or a very large region gives
   fewer images, but the running time stays right. The log names the images per second reached.
 - **Mouse pointer:** it is in the video, always as an arrow, also where the screen shows another form.
 - **No room for the window** (the region fills the only screen): a tray message says to start and stop with
-  the hotkey or the tray menu; Pause and Cancel are not available then.
+  the hotkey or the tray menu; Pause, Cancel and sound are not available then.
 - **Quit** completes the video. After a crash or a power cut the file is still playable up to about the
   last two seconds. If the disk is full or the screen is unplugged, the recording stops, a message
   says so, and what was recorded so far is kept.
-- There is no limit for the length. A video does not appear in the editor's strip and cannot be edited.
+- There is no limit for the length. A video cannot be edited or cut: with a video shown, the drawing tools are
+  off, and Copy, Copy text and Save as only say so. Dragging it out of the strip and `Delete` work as for images.
 
 ## Scrolling
 
@@ -389,7 +400,7 @@ image; Copy, Copy text, Save and Save as then only say "No image is open" in the
 
 **Toolbar:** every button shows an icon only (drawn by the program in the theme's text
 colour, the same on all platforms); its tooltip gives the name and the key, e.g. "Frame (R)".
-From left to right: the eight tools (with Suggest redactions after Redact), Reset crop, colour and size, Undo, Redo, Delete, Copy, Paste, Copy text, Save, Save as,
+From left to right: Play (only for a [video](#video)), the eight tools (with Suggest redactions after Redact), Reset crop, colour and size, Undo, Redo, Delete, Copy, Paste, Copy text, Save, Save as,
 Previous image, the page (e.g. `3 / 6`) and Next image (these three only for a Steps
 recording), Always on top and the key help (`?`).
 
@@ -457,6 +468,7 @@ The help window lists the same lines as this table (it is built from one list in
 | `Left` / `Right` | In the image: open the previous / next capture of the strip (see **Strip** below) |
 | `Down`, `F6` | In the image: focus to the strip |
 | `Left` / `Right`, `Home` / `End` | In the strip: move the mark |
+| `P` | Play the video shown, like a double-click on it |
 | `Enter`, `Space` | In the strip: open the marked capture (a Steps recording at its first image); the focus stays in the strip |
 | `Delete`, `Backspace` | In the strip: move the marked capture to the trash (see **Deleting** below) |
 | `Enter`, `Space` | In the strip, on a triangle: show the newer / older captures (a click does the same; see **Strip** below) |
@@ -774,7 +786,7 @@ monitors with the reason (the monitors of the X server and those Qt knows), ever
 pixmap size, scale factor and a hint whether the image is blank, every capture with file
 name, the number of windows found for window capture, Steps start (region, folder) and
 stop (image count), ring or number switched during a recording, every step with click position and how many milliseconds after the
-press the image was taken, every video with region, size, pauses, length and images per second, every editor save with file name, every drag from the strip with
+press the image was taken, every video with region, size, pauses, sound switched or lost, length and images per second, every editor save with file name, every drag from the strip with
 the file names, the number of suggested redactions, every Open editor command
 (also when it is ignored) and strip size change, every change of hotkeys,
 settings and the autostart entry, all errors with the full traceback, including unhandled
@@ -842,6 +854,9 @@ The Linux build pulls in `evdev` (a dependency of `pynput`, unused by screenshot
 - Video: on macOS every image is cut from a grab of the whole screen, so the images per second can be
   well below 30 there. Measured so far only on Linux: 29.8 at 2312×1264. If the tray menu, a
   message or another window lies over the region, it is in the video.
+- Video sound: recorded with the young package `capture-system-or-process-audio` (first released in November
+  2026, pinned to the version whose source was read) and so far not tested with real devices on any system. If the clocks of sound
+  device and computer drift apart, the sound is corrected by 50 ms at a time, which may click softly.
 - Scrolling: elements that stay in place inside the rectangle but do not span its full width
   at the top or bottom and lie more than 32 pixels from its side edges (a sticky side bar, a
   chat button, a cookie banner) either stop the
@@ -888,8 +903,9 @@ folder), the scrolling capture (joining synthetic images with and without overla
 bars, the height limit and HiDPI; the flow with a faked wheel, pointer and `Esc` listener:
 step size, the end, stopping by `Esc`, hotkey and click, mouse moves that only put the pointer
 back, the refused low rectangle), Video (really encoded and read back: times, colours, sizes, pauses, the
-pointer, a slow or lost screen, a full disk, Cancel, Quit, a file left by a crash; only the screen is
-faked), Region as text (only the text of the selection, no file, no
+pointer, a slow or lost screen, a full disk, Cancel, Quit, a file left by a crash; the place of the
+sound in the video, late sound, a wrong clock, switching, a refused and an unplugged device; showing and playing it in the editor; only the
+screen, the sound devices and the player are faked), Region as text (only the text of the selection, no file, no
 editor, the clipboard kept without a result), Repeat last region (after a restart, and when the
 area no longer fits), Delayed region (selection, countdown, cancel, ignored shortcuts, a screen
 unplugged meanwhile), monitors Qt missed (the comparison, when screenshot restarts itself and

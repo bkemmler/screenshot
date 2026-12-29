@@ -1,5 +1,6 @@
 """Tray icon, capture flow and step recorder."""
 import ctypes
+import gc
 import json
 import os
 import platform
@@ -12,7 +13,7 @@ from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import VERSION, autostart, windowlist
-from .editor import Editor, enlarged, toolbar_icon
+from .editor import Editor, enlarged, outside_env, toolbar_icon
 from . import core
 from .core import (DELAYS, LABELS, Stitcher, config_dir, control_pos, crop, default_settings, draw_mark, load_settings,
                    log, logical_rect, make_steps_dir, new_file, remove_steps_dir, save_png, save_step, setup_logging,
@@ -142,27 +143,6 @@ def grab_region(screen, sel):
     if sys.platform == "darwin":  # Qt takes a rect there as global, not relative to `screen`: wrong screen
         return crop(screen.grabWindow(0), sel)
     return screen.grabWindow(0, *sel.getRect())  # only the region: fast (F-13, O-6)
-
-
-def outside_env():
-    """Environment for another program: without the library path of the PyInstaller build (Linux)."""
-    env = dict(os.environ)
-    if autostart.program():
-        env.pop("LD_LIBRARY_PATH", None)
-        if original := env.pop("LD_LIBRARY_PATH_ORIG", None):
-            env["LD_LIBRARY_PATH"] = original
-    return env
-
-
-def open_folder(folder):
-    """Show `folder` in the file manager (F-88)."""
-    try:
-        if sys.platform == "linux":  # not openUrl(): it would hand our libraries to the file manager
-            subprocess.Popen(["xdg-open", str(folder)], env=outside_env(), start_new_session=True)
-        elif not QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(folder))):
-            raise OSError("the system did not open it")
-    except OSError:
-        log.exception("could not open the folder %s", folder)
 
 
 def take_keyboard(overlay):
@@ -427,11 +407,12 @@ class Frame(QtWidgets.QWidget):
 
 
 STEP_MARKS = (("ring", "Ring around the click", "Click ring"), ("number", "Step number", "Number"))  # F-86
+SOUNDS = (("microphone", "Microphone", "Microphone"), ("system", "System sound", "System sound"))  # F-89
 
 
 class ControlWindow(QtWidgets.QWidget):
     """Control window of Steps (F-18: image count, click mark (F-86), Pause/Resume, Stop, Cancel) and of
-    videos (F-88: running time instead of the count, no `marks`). Stays on top and
+    videos (F-88: running time instead of the count, F-89: sound switches as `marks`). Stays on top and
     never takes the keyboard focus (X11: WM_HINTS input false, Windows: WS_EX_NOACTIVATE,
     macOS: a non-activating panel), so typing keeps going to the recorded application.
     Frameless, so it is moved by dragging its background, never onto the region or its frame.
@@ -452,7 +433,7 @@ class ControlWindow(QtWidgets.QWidget):
         row = QtWidgets.QHBoxLayout(self)
         row.setContentsMargins(8, 4, 4, 4)
         row.addWidget(self.label)
-        self.marks = {}  # F-86, keys as in settings["steps"]
+        self.marks = {}  # F-86, keys as in settings["steps"]; F-89, keys as in sound.open_stream()
         for key, label, icon in marks:
             b = self.marks[key] = QtWidgets.QToolButton(checkable=True, accessibleName=label)
             b.setIcon(toolbar_icon(icon, self.palette()))
@@ -481,7 +462,7 @@ class ControlWindow(QtWidgets.QWidget):
         self.label.setText(f"{n} image{'' if n == 1 else 's'}")
 
     def show_mark(self, mark):
-        """F-86: the state of ring and number, {"ring": bool, "number": bool}."""
+        """The state of the switches, {key: bool} (F-86, F-89)."""
         for key, b in self.marks.items():
             b.setChecked(mark[key])
             b.setToolTip(f"{b.accessibleName()}: {'on' if mark[key] else 'off'}")
@@ -651,6 +632,8 @@ class VideoRecorder(QtCore.QObject):
     """Video of the logical rect `sel` on `screen` (F-88). Every image carries the time it was taken at, so a
     slow computer makes fewer images, never a wrong running time; pauses are left out."""
     failed = QtCore.Signal()  # no further images possible; details in the log
+    problem = QtCore.Signal(str)  # user-readable message
+    sound_lost = QtCore.Signal(tuple, object)  # from the sound thread, so queued to this one: names, exception or None
 
     def __init__(self, screen, sel, out):
         super().__init__()
@@ -665,7 +648,13 @@ class VideoRecorder(QtCore.QObject):
         with new_file(out, "video", ".mp4") as f:
             self.path = Path(f.name)
         self.frame = Frame(self.rect)
-        self.control = ControlWindow(self.rect, "Video recording", "9:59:59", ())
+        self.sound = None  # sound.Sound from the first switch on
+        self.sounds = {key: False for key, _, _ in SOUNDS}  # F-89: off at each start, nobody is recorded by mistake
+        self.control = ControlWindow(self.rect, "Video recording", "9:59:59", SOUNDS)
+        self.control.show_mark(self.sounds)
+        for key, button in self.control.marks.items():
+            button.clicked.connect(lambda on, k=key: self.switch_sound(k, on))
+        self.sound_lost.connect(self.on_sound_lost)
         self.control.label.setText(self.time_text())
         self.control.pause.setText("Start")
         self.frame.show_paused(True)
@@ -745,12 +734,41 @@ class VideoRecorder(QtCore.QObject):
         self.frame.show_paused(self.paused)
         log.info("video %s at %.1f s", "paused" if self.paused else "resumed", self.elapsed())
 
+    def switch_sound(self, name, on):
+        """F-89: `microphone` or `system`, at any time, also before Start."""
+        if self.sound is None:
+            from .sound import Sound
+            gc.disable()  # until _close(): not in the sound thread either, see VideoWriter
+            self.sound = Sound(self.add_sound, self.sound_lost.emit)
+        self.sounds[name] = on
+        self.sound.switch(name, on)
+        self.control.show_mark(self.sounds)
+        log.info("video: %s switched %s at %.1f s", name, "on" if on else "off", self.elapsed())
+
+    def add_sound(self, pcm):  # runs in the sound thread
+        writer = self.writer
+        if writer is not None and not self.paused:
+            writer.add_sound(pcm, self.elapsed())
+
+    def on_sound_lost(self, names, error):
+        self.sounds.update({n: False for n in names})
+        self.control.show_mark(self.sounds)
+        what = " and ".join(label for key, label, _ in SOUNDS if key in names)
+        self.problem.emit(
+            f"{what} could not be recorded" + (f": {error}" if error else "") + ". The video goes on without it."
+            + (" macOS: allow screenshot in System Settings > Privacy & Security > "
+               + ("Microphone." if "microphone" in names else "Screen & System Audio Recording.")
+               if sys.platform == "darwin" else "") + " Details in the log.")
+
     def _close(self):
         self.timer.stop()
         self.frame.close()
         self.control.close()
+        if self.sound is not None:
+            self.sound.close()  # before the writer, which allows the garbage collection again
         if self.writer is not None:
             self.writer.close()
+        gc.enable()
 
     def finish(self):
         """Complete the video. Returns its path, or None if there is no image to keep."""
@@ -1481,6 +1499,8 @@ class App(QtCore.QObject):
             self.editor_back()
             return
         self.video.failed.connect(self.stop_video)
+        self.video.problem.connect(lambda message: self.tray.showMessage(
+            "screenshot", message, QtWidgets.QSystemTrayIcon.MessageIcon.Warning))
         self.video.control.pause.clicked.connect(self.update_menu)  # Start video becomes Stop video
         self.video.control.stop.clicked.connect(self.stop_video)
         self.video.control.cancel.clicked.connect(self.cancel_video)
@@ -1504,17 +1524,18 @@ class App(QtCore.QObject):
         except OSError as e:
             log.exception("could not complete the video %s", video.path)
             path, why = None, e
-        self.editor_back()
         if path is None:
+            self.editor_back()
             self.warn("No video was saved" + (f": {why}" if why else ", because the screen could not be recorded.")
                       + f"\n\nDetails: {self.settings_path.parent / 'screenshot.log'}")
             return
+        self.restore_editor = False
+        self.open_editor(self.editor.open_capture, path, None)  # F-90
         if why:
             self.warn(f"The video {path.name} ends early: {why}\n\n"
                       f"Details: {self.settings_path.parent / 'screenshot.log'}")
         else:
             self.tray.showMessage("screenshot", f"Video saved: {path}")
-        open_folder(path.parent)
 
     def cancel_video(self):
         """F-88 Cancel: ask if there is something to lose, then discard. The recording pauses, so that the question is not in the video."""

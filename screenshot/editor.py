@@ -1,4 +1,4 @@
-"""Editor window (F-05, F-17, F-20 to F-28, F-32 to F-36, F-60 to F-72, F-80, F-83, F-84).
+"""Editor window (F-05, F-17, F-20 to F-28, F-32 to F-36, F-60 to F-72, F-80, F-83, F-84, F-90).
 
 Scene coordinates are image pixels. The background is the capture; annotations are items on
 top of it. Saving writes the rendered image and, next to it, the annotations (F-80).
@@ -9,12 +9,14 @@ import json
 import math
 import os
 import re
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from . import ocr, sensitive
+from . import autostart, ocr, sensitive
 from .core import LABELS, PALETTE, SIZES, THUMBS, log, save_png, store_editor_settings
 
 Qt = QtCore.Qt
@@ -26,7 +28,7 @@ LABEL_H = 48     # strip height above the thumbnail: label and margins
 ZOOM_STEP = 1.25  # F-61: one key press or wheel notch
 MAX_ZOOM = 8.0
 OCR_TIMEOUT = 30000  # ms
-CAPTURE_NAME = re.compile(r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_((region|window|fullscreen|scroll|paste)(_\d+)?\.png|steps(_\d+)?)")
+CAPTURE_NAME = re.compile(r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_((region|window|fullscreen|scroll|paste)(_\d+)?\.png|video(_\d+)?\.mp4|steps(_\d+)?)")
 TOOLS = [("select", "Select", "V"), ("frame", "Frame", "R"), ("arrow", "Arrow", "A"), ("text", "Text", "T"),
          ("number", "Number", "N"), ("blur", "Blur", "B"), ("redact", "Redact", "X"), ("crop", "Crop", "C")]
 AREAS = ("blur", "redact")  # they hide what is below: hit on their whole area, no colour or size
@@ -59,6 +61,7 @@ HELP_KEYS = [
     (("Left", "Right"), "In the image: open the previous / next capture of the strip"),
     (("Down", "F6"), "In the image: focus to the strip"),
     (("Left", "Right", "Home", "End"), "In the strip: move the mark"),
+    (("P",), "Play the video shown, like a double-click on it"),
     (("Return", "Space"), "In the strip: open the marked capture"),
     ((SK.Delete, "Backspace"), "In the strip: move the marked capture to the trash"),
     (("Return", "Space"), "In the strip, on a triangle: show the newer / older captures"),
@@ -102,6 +105,11 @@ ICONS = {
     # F-69: the strip entries that page, drawn at thumbnail size
     "Older captures": [("fill", 8, 4, 18, 12, 8, 20)],
     "Newer captures": "Older captures",
+    "Play": [("fill", 7, 4, 20, 12, 7, 20)],
+    # F-89: the control window of a video
+    "Microphone": [("line", 12, 5, 12, 12), ("rect", 9, 3, 6, 11), ("arc", 5, 5, 14, 13, 180, 180), ("line", 12, 18, 12, 21),
+                   ("line", 8, 21, 16, 21)],
+    "System sound": [("fill", 3, 9, 7, 9, 12, 4, 12, 20, 7, 15, 3, 15), ("arc", 11, 8, 6, 8, -70, 140), ("arc", 10, 4, 12, 16, -60, 120)],
     # F-86: the Steps control window, next to "Number": a ring with the pointer at its centre
     "Click ring": [("circle", 10, 10, 8), ("fill", 10, 9, 10, 20.5, 12.8, 18.2, 14.8, 22.3, 16.8, 21.3, 14.8, 17.3, 18.3, 17)],
 }
@@ -161,6 +169,53 @@ def source_path(path):
 def annotations_path(path):
     """F-80: the annotations of the edited version: ..._region.png -> ..._region_edited.json."""
     return edited_path(path).with_suffix(".json")
+
+
+def is_video(path):
+    return path is not None and path.suffix == ".mp4"
+
+
+def read_image(path, size=None):
+    """The image `path`, or the first one of a video with a play sign on it (F-90); fitted into `size`."""
+    if is_video(path):
+        from .video import first_image  # loads FFmpeg, so only when it is needed
+        image = first_image(path)
+    else:
+        image = QtGui.QImage(str(path))
+    if image.isNull():
+        return image
+    if size is not None:
+        image = image.scaled(size, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    if is_video(path):
+        r = max(10.0, min(image.width(), image.height()) / 8)
+        p = QtGui.QPainter(image)
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        p.translate(QtCore.QRectF(image.rect()).center())
+        p.setPen(QtGui.QPen(Qt.GlobalColor.white, r / 10))
+        p.setBrush(QtGui.QColor(0, 0, 0, 160))
+        p.drawEllipse(QtCore.QPointF(), r, r)
+        p.setBrush(Qt.GlobalColor.white)
+        p.drawPolygon([QtCore.QPointF(-r * 0.3, -r * 0.5), QtCore.QPointF(r * 0.55, 0), QtCore.QPointF(-r * 0.3, r * 0.5)])
+        p.end()
+    return image
+
+
+def outside_env():
+    """Environment for another program: without the library path of the PyInstaller build (Linux)."""
+    env = dict(os.environ)
+    if autostart.program():
+        env.pop("LD_LIBRARY_PATH", None)
+        if original := env.pop("LD_LIBRARY_PATH_ORIG", None):
+            env["LD_LIBRARY_PATH"] = original
+    return env
+
+
+def open_outside(path):
+    """Open the file `path` with the system's program for it (F-90). Raises OSError."""
+    if sys.platform == "linux":  # not openUrl(): it would hand our libraries to the other program
+        subprocess.Popen(["xdg-open", str(path)], env=outside_env(), start_new_session=True)
+    elif not QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(path))):
+        raise OSError("the system did not open it")
 
 
 def digest(path):
@@ -610,6 +665,12 @@ class View(QtWidgets.QGraphicsView):
         super().mousePressEvent(e)
         self.before = {i: i.state() for i in self.scene().selectedItems()}
 
+    def mouseDoubleClickEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton and is_video(self.editor.path):
+            self.editor.play()
+        else:
+            super().mouseDoubleClickEvent(e)
+
     def mouseMoveEvent(self, e):
         if self.pan is not None:
             pos = e.position().toPoint()
@@ -695,7 +756,8 @@ class Editor(QtWidgets.QMainWindow):
         self.flat = False     # F-80: the image shown is an edited version, older annotations are part of it
         self.warned = False   # a failed silent save was reported for this image
         self.thumbs = {}
-        self.captures = []    # all captures of the folder as listed for the strip, newest first
+        self.clicked = None   # strip entry of the last click, for the double-click (F-90)
+        self.captures = []   # all captures of the folder as listed for the strip, newest first
         self.strip_page = 0   # F-69: page of the strip, 0 = newest
         self.tool = "select"
         self.zoom = None      # F-61: scale of the view; None while the image is fitted
@@ -706,7 +768,8 @@ class Editor(QtWidgets.QMainWindow):
 
         bar = self.addToolBar("Tools")
         bar.setMovable(False)
-        group = QtGui.QActionGroup(self)
+        self.play_action = self.add_action(bar, "Play", self.play, "P")  # F-90: visible for a video only
+        group =QtGui.QActionGroup(self)
         self.tool_actions = {}
         for name, label, key in TOOLS:
             act = group.addAction(label)
@@ -797,7 +860,7 @@ class Editor(QtWidgets.QMainWindow):
         self.strip.setMovement(QtWidgets.QListView.Movement.Static)
         self.strip.setDragDropMode(QtWidgets.QAbstractItemView.DragDropMode.DragOnly)  # F-84; after setMovement, which turns it off
         self.strip.viewport().installEventFilter(self)  # Ctrl+wheel changes the size (F-62)
-        self.strip.itemClicked.connect(self.open_item)
+        self.strip.itemClicked.connect(self.item_clicked)
         # F-29: not itemActivated, which fires on a single or double click depending on the platform
         # and not for Enter on macOS; a shortcut on the strip only acts while it has the focus.
         # F-64: Up and Ctrl+Left/Right replace the list's own meaning of these keys, F-69 the space bar's.
@@ -892,6 +955,22 @@ class Editor(QtWidgets.QMainWindow):
         self.show_paging()
         self.refresh_strip()
 
+    def item_clicked(self, item):
+        self.clicked = item.data(Qt.ItemDataRole.UserRole)  # first: open_item() rebuilds the strip
+        self.open_item(item)
+
+    def play(self):
+        """F-90: the video shown, in the system's program for it."""
+        if not is_video(self.path):
+            return
+        try:
+            open_outside(self.path)
+            log.info("editor: playing %s", self.path)
+            self.statusBar().showMessage(f"Opening {self.path.name}…", 5000)
+        except OSError as err:
+            log.exception("editor: could not play %s", self.path)
+            self.problem.emit(f"Could not open {self.path}: {err}\n\nDetails in the log.")
+
     def open_item(self, item):
         """A strip entry: a capture (its path) or a triangle (its page step, F-69)."""
         if item is None:
@@ -958,6 +1037,12 @@ class Editor(QtWidgets.QMainWindow):
         self.setWindowTitle(f"screenshot - {name}{zoom}")
 
     def show_paging(self):
+        video = is_video(self.path)  # F-90: it can be played, not edited
+        if video:
+            self.set_tool("select")
+        self.play_action.setVisible(video)
+        for name, act in self.tool_actions.items():
+            act.setEnabled(not video or name == "select")
         steps = len(self.pages) > 1
         for act in (self.prev_action, self.page_label_action, self.next_action):
             act.setVisible(steps)
@@ -991,7 +1076,7 @@ class Editor(QtWidgets.QMainWindow):
                 except (OSError, ValueError, KeyError, TypeError, OverflowError) as err:
                     log.warning("editor: annotations in %s not usable: %r", annotations_path(path), err)
                     flat, hint = True, "The earlier annotations are part of the image now, details in the log"
-            image = QtGui.QImage(str(source))
+            image = read_image(source)
             if image.isNull():
                 log.error("editor: could not read %s", source)
                 self.problem.emit(f"Could not open {source}.")
@@ -1191,7 +1276,7 @@ class Editor(QtWidgets.QMainWindow):
         thumbs = {}
         for path in self.captures[start:start + STRIP_SIZE]:
             icon = self.thumb(path, thumbs)
-            label = path.name[11:19].replace("-", ":") + " " + path.name[20:].removesuffix(".png")
+            label = path.name[11:19].replace("-", ":") + " " + path.stem[20:]
             item = QtWidgets.QListWidgetItem(icon, label)
             item.setData(Qt.ItemDataRole.UserRole, str(path))
             item.setToolTip(path.name)
@@ -1274,7 +1359,7 @@ class Editor(QtWidgets.QMainWindow):
     def trash_shown(self):
         """F-81: move the image shown to the trash; of a Steps recording only this image, the
         others keep their numbers, and with its last image the whole folder."""
-        if self.no_image():
+        if not is_video(self.path) and self.no_image():
             return
         if self.path is None:
             self.statusBar().showMessage("This image is not saved, there is no file to delete", 5000)
@@ -1348,6 +1433,13 @@ class Editor(QtWidgets.QMainWindow):
             if e.type() == QtCore.QEvent.Type.KeyPress:
                 self.trash()
             return True
+        if obj is self.strip.viewport() and e.type() == QtCore.QEvent.Type.MouseButtonPress:
+            self.clicked = None
+        # F-90: not itemDoubleClicked: the first click opens the entry, which builds new items in the strip
+        if (obj is self.strip.viewport() and e.type() == QtCore.QEvent.Type.MouseButtonDblClick
+                and e.button() == Qt.MouseButton.LeftButton and is_video(self.path) and self.clicked == str(self.path)):
+            self.play()
+            return True
         if (obj is self.strip.viewport() and e.type() == QtCore.QEvent.Type.Wheel
                 and e.modifiers() & Qt.KeyboardModifier.ControlModifier):
             self.strip_wheel += e.angleDelta().y()  # touchpads send many small steps
@@ -1378,9 +1470,8 @@ class Editor(QtWidgets.QMainWindow):
         except OSError:
             return QtGui.QIcon()
         if key not in self.thumbs:
-            image = QtGui.QImage(str(source))
-            self.thumbs[key] = QtGui.QIcon() if image.isNull() else QtGui.QIcon(QtGui.QPixmap.fromImage(
-                image.scaled(self.strip.iconSize(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)))
+            image = read_image(source, self.strip.iconSize())
+            self.thumbs[key] = QtGui.QIcon() if image.isNull() else QtGui.QIcon(QtGui.QPixmap.fromImage(image))
         thumbs[key] = self.thumbs[key]
         return thumbs[key]
 
@@ -1556,11 +1647,13 @@ class Editor(QtWidgets.QMainWindow):
         return target
 
     def no_image(self):
-        """The window opened on an empty capture folder (F-60): nothing to copy or save."""
-        if self.background is None:
-            log.info("editor: nothing to copy or save, no image is open")
-            self.statusBar().showMessage("No image is open", 5000)
-        return self.background is None
+        """The window opened on an empty capture folder (F-60), or shows a video (F-90): nothing to copy or save."""
+        why = ("No image is open" if self.background is None else
+               "This is a video: double-click it to play it, or drag it out of the strip" if is_video(self.path) else None)
+        if why:
+            log.info("editor: nothing to copy or save: %s", why)
+            self.statusBar().showMessage(why, 5000)
+        return why is not None
 
     def save_clicked(self):
         if self.path is None:

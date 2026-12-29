@@ -38,6 +38,32 @@ wheels = [
 ]
 
 [[package]]
+name = "capture-system-or-process-audio"
+version = "1.4.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/95/7c/97876e551af1b1d6c143c2235441efb03019c65845b79878fa45a6ad039a/capture_system_or_process_audio-1.4.2.tar.gz", hash = "sha256:c2f793dbe4b3efbadb42a41cef8c667ff572701f3f081cf79721a878b6683f91", size = 504934, upload-time = "2026-12-13T21:53:52.91Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0f/2f/e622d6ea2c3a5300035bc9c2e12a82057b3e99d3353cfad7e7b36925910c/capture_system_or_process_audio-1.4.2-cp311-abi3-macosx_14_0_arm64.whl", hash = "sha256:bad6eb680ba749151744c709abdf12e0785eb47b1685701786c5a81988039ab6", size = 1173462, upload-time = "2026-12-13T21:53:26.442Z" },
+    { url = "https://files.pythonhosted.org/packages/f2/b2/e861adec4f8fdaa799cd89313820ce7fb74e010f47045f388c0c4ea95e62/capture_system_or_process_audio-1.4.2-cp311-abi3-macosx_14_0_x86_64.whl", hash = "sha256:618333e5da919d2e9ed17ba9e6c970244b3f790df407725a595eec4afec6ab39", size = 1172638, upload-time = "2026-12-13T21:53:27.836Z" },
+    { url = "https://files.pythonhosted.org/packages/87/04/72d4ef8b0eef047c0523664859dec65cf8493013e55962a190c8890cc67e/capture_system_or_process_audio-1.4.2-cp311-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:785ddd6e84148358fc54b091dec3cd4e7edff433d47a0322f6e603b593d546ab", size = 1162172, upload-time = "2026-12-13T21:53:29.155Z" },
+    { url = "https://files.pythonhosted.org/packages/e1/29/e19a168537075dd9abb84e34e0d926a84d6b2615d0d44e97f7358e9697d6/capture_system_or_process_audio-1.4.2-cp311-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:3faa634139a95686d600f2c621da1293082194da0cef7e3ff5b57a01dd1581ba", size = 1194343, upload-time = "2026-12-13T21:53:30.563Z" },
+    { url = "https://files.pythonhosted.org/packages/99/13/57d00a1f4045598b73e26e8c929503fb906e814a95ecb2ecce6ff8e77e29/capture_system_or_process_audio-1.4.2-cp311-abi3-win_amd64.whl", hash = "sha256:d4f33d78f986a13052f86f633ec278f0e758f3fe5cd53e1327d42603b9db5817", size = 910477, upload-time = "2026-12-13T21:53:31.87Z" },
+    { url = "https://files.pythonhosted.org/packages/79/b5/64403191b4e88e6e728ed91bc8f94de4af454063adf4904c6c0d37917563/capture_system_or_process_audio-1.4.2-cp311-abi3-win_arm64.whl", hash = "sha256:9b99dd6b0be5b552006ede01aab4189d2094c489aa749d69232bceec0639cf74", size = 890118, upload-time = "2026-12-13T21:53:33.557Z" },
+    { url = "https://files.pythonhosted.org/packages/a0/01/7d763335e184d835a6160d42142dd79b203b57bb345104e5da6adbc2f299/capture_system_or_process_audio-1.4.2-cp314-cp314t-macosx_14_0_arm64.whl", hash = "sha256:36f8eca1134a93cec432126fa56b4bdffd200bf4c2cb8b164ca27aa11be30fa3", size = 1169427, upload-time = "2026-12-13T21:53:34.834Z" },
+    { url = "https://files.pythonhosted.org/packages/9e/66/a57ce12c53cc1ed199cc012b711598c949d3d9c47994c5b94936b13a48af/capture_system_or_process_audio-1.4.2-cp314-cp314t-macosx_14_0_x86_64.whl", hash = "sha256:5da51f91dc8f9fdb59df5c18d1de8ad2bb268ec3ada71c7bff399fbaf7d65cff", size = 1194466, upload-time = "2026-12-13T21:53:36.233Z" },
+    { url = "https://files.pythonhosted.org/packages/31/5b/a8a28e900d8ba16f4d1d5df06b998fc633a1f631b819cdb2e2734578cd3a/capture_system_or_process_audio-1.4.2-cp314-cp314t-manylinux_2_28_aarch64.whl", hash = "sha256:ee5035c9bf638e7244f15d253a1ce7678b7bdc0abb0dabfbee23c14a8fc13b38", size = 1157674, upload-time = "2026-12-13T21:53:37.676Z" },
+    { url = "https://files.pythonhosted.org/packages/89/0f/805293af8c1aab67a42e22a1246262e0860810b7f98114031de2cc4a0059/capture_system_or_process_audio-1.4.2-cp314-cp314t-manylinux_2_28_x86_64.whl", hash = "sha256:e30faee9b64853e788303f45fffdd6ea7567c9016f52c8fc73509b6d23bcd572", size = 1190822, upload-time = "2026-12-13T21:53:39.093Z" },
+    { url = "https://files.pythonhosted.org/packages/68/ab/5d1b15699a2697991a580d0946f445bf978605e0f42a69a356bd5d232974/capture_system_or_process_audio-1.4.2-cp314-cp314t-win_amd64.whl", hash = "sha256:f1984965513bfb5b6f93a49dcbe7e5d8b6928ed5fd8ef76b356bd84e15f434df", size = 905999, upload-time = "2026-12-13T21:53:40.395Z" },
+    { url = "https://files.pythonhosted.org/packages/92/f6/ae4e283153fc9484702fe96c893d255491d0366904b4d9627f5233f5e6f7/capture_system_or_process_audio-1.4.2-cp314-cp314t-win_arm64.whl", hash = "sha256:3dd92b02f2d8a716e834d3ce0bbdfed75365d3378a0667f5f28cc3664bbc8d3e", size = 883509, upload-time = "2026-12-13T21:53:42.128Z" },
+    { url = "https://files.pythonhosted.org/packages/55/35/24881c362578ea1ea80e485eb7cdb496291f6dfe93518982b159f67d793a/capture_system_or_process_audio-1.4.2-cp315-abi3.abi3t-macosx_14_0_arm64.whl", hash = "sha256:f3c85f987d38036f3330930634610673d6dc677e8490f67d2389789cce4dae11", size = 1237787, upload-time = "2026-12-13T21:53:43.716Z" },
+    { url = "https://files.pythonhosted.org/packages/0e/53/e169b1fdb976d2eb2bbd578423fa13d0b978bb530f73a0c249b07c546b8f/capture_system_or_process_audio-1.4.2-cp315-abi3.abi3t-macosx_14_0_x86_64.whl", hash = "sha256:834dbc18434388ffa56dea325bfc247464f89261af7700bb8f5581f962638825", size = 1281371, upload-time = "2026-12-13T21:53:45.321Z" },
+    { url = "https://files.pythonhosted.org/packages/fd/c6/6bac8da45200ff639240b9f5d0e69d8e5412240b9a5ef5878f875e398c14/capture_system_or_process_audio-1.4.2-cp315-abi3.abi3t-manylinux_2_28_aarch64.whl", hash = "sha256:f1c6c04f01d1e807ed790ecd49cf42d242b30f05aceb7006ce3a6ed814d4e97c", size = 1228633, upload-time = "2026-12-13T21:53:46.948Z" },
+    { url = "https://files.pythonhosted.org/packages/46/9d/d3d6ae4465a7285d6de2bfc6b4dab2c1e136fd4c883db139dd330fa2cd39/capture_system_or_process_audio-1.4.2-cp315-abi3.abi3t-manylinux_2_28_x86_64.whl", hash = "sha256:3f95af0aeb445dcaa55422d8b29c6d663acd129a3fe172064d305fac865948a3", size = 1270149, upload-time = "2026-12-13T21:53:48.494Z" },
+    { url = "https://files.pythonhosted.org/packages/81/45/aa6665212ca2f23636fcb877ab8d3c4b8dc4f6d4eb442d47ca64beedbf89/capture_system_or_process_audio-1.4.2-cp315-abi3.abi3t-win_amd64.whl", hash = "sha256:9e4b98a261bc7d06cd3b9af2e22665c62c5a7ce2f6ffb376a09637effad2d443", size = 1002991, upload-time = "2026-12-13T21:53:49.961Z" },
+    { url = "https://files.pythonhosted.org/packages/11/ad/cb74fc9195aa2a3dd0e09eb3e3a491019d7e792edecdbb5c8d21ea77bbda/capture_system_or_process_audio-1.4.2-cp315-abi3.abi3t-win_arm64.whl", hash = "sha256:e8ee480d4895577ec7c81cfcbf57d5dd024387578506548ef9e49b51d6431515", size = 963420, upload-time = "2026-12-13T21:53:51.574Z" },
+]
+
+[[package]]
 name = "colorama"
 version = "0.4.6"
 source = { registry = "https://pypi.org/simple" }
@@ -316,6 +342,7 @@ version = "0"
 source = { virtual = "." }
 dependencies = [
     { name = "av" },
+    { name = "capture-system-or-process-audio" },
     { name = "pynput" },
     { name = "pyside6-essentials" },
     { name = "python-xlib", marker = "sys_platform == 'linux'" },
@@ -331,6 +358,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "av", specifier = ">=19.1" },
+    { name = "capture-system-or-process-audio", specifier = "==1.4.2" },
     { name = "pynput", specifier = ">=1.8.2" },
     { name = "pyside6-essentials", specifier = ">=6.6" },
     { name = "python-xlib", marker = "sys_platform == 'linux'", specifier = ">=0.33" },

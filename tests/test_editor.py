@@ -1574,7 +1574,7 @@ def test_every_toolbar_button_has_an_icon_and_a_tooltip_with_its_key(ed):
     assert bar.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly and bar.iconSize() == QtCore.QSize(24, 24)
     native = QtGui.QKeySequence.SequenceFormat.NativeText
     buttons = [a for a in bar.actions() if not a.isSeparator() and not isinstance(a, QtWidgets.QWidgetAction)]
-    assert [a.text() for a in buttons] == ["Select", "Frame", "Arrow", "Text", "Number", "Blur", "Redact",
+    assert [a.text() for a in buttons] == ["Play", "Select", "Frame", "Arrow", "Text", "Number", "Blur", "Redact",
                                           "Suggest redactions", "Crop", "Reset crop", "Undo", "Redo", "Delete", "Copy", "Paste", "Copy text", "Save", "Save as", "< Prev", "Next >",
                                           "Always on top", "?"]
     pixels = set()

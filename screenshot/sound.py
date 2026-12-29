@@ -1,0 +1,110 @@
+"""Sound for a video recording (F-89): the only module that uses capture_system_or_process_audio."""
+import threading
+import time
+
+from .core import log
+
+RATE = 48000  # samples per second, 16 bit, stereo: 4 bytes per frame
+BLOCK = RATE // 50  # 20 ms
+REOPEN_AFTER = 5  # seconds: a source that fails again sooner than this is given up
+
+
+def open_stream(names):
+    """One stream with the sources `names` mixed. Raises an exception if one is missing or not allowed.
+    macOS asks for the permission here and waits for the answer."""
+    import capture_system_or_process_audio as cap  # only when it is needed
+    make = {"microphone": cap.microphone, "system": cap.default_output}  # both follow the system's default device
+    return cap.capture([make[n]() for n in names], output_converter=cap.OutputConverter(RATE, 2, "i16"),
+                       silence_on_idle=True, request_permissions=True)
+
+
+class Sound:
+    """Reads the switched on sources in a thread of its own and hands the samples to `sink(bytes)`.
+    A source that cannot be opened or is lost is switched off and told with `lost(names, exception or None)`.
+    Both are called in that thread. A source is open only while it is on, so the system's
+    microphone sign is honest. Python's garbage collection must be off meanwhile, see VideoWriter."""
+
+    def __init__(self, sink, lost):
+        self.sink, self.lost = sink, lost
+        self.wanted = ()  # sorted names
+        self.lock = threading.Lock()  # for `wanted`, changed by both threads
+        self.wake = threading.Event()
+        self.closing = False
+        self.stream, self.active, self.reopened = None, (), -REOPEN_AFTER
+        self.thread = threading.Thread(target=self._run, name="sound", daemon=True)
+        self.thread.start()
+
+    def switch(self, name, on):
+        with self.lock:
+            self.wanted = tuple(sorted({*self.wanted, name} if on else {*self.wanted} - {name}))
+        self.wake.set()
+
+    def close(self):
+        self.closing = True
+        self.wake.set()
+        self.thread.join(3)
+        if self.thread.is_alive():  # e.g. the permission question of macOS is still open
+            log.warning("sound: still busy, left behind")
+
+    def _run(self):
+        while not self.closing:
+            try:
+                self._step()
+            except Exception as e:
+                log.exception("sound: failed")
+                self._replace(None, ())
+                self._give_up(self.wanted, e)
+        self._replace(None, ())
+
+    def _step(self):
+        wanted = self.wanted
+        if wanted != self.active:
+            try:
+                # opened before the old one closes: no gap, and after an error the old one goes on
+                self._replace(open_stream(wanted) if wanted else None, wanted)
+            except Exception as e:
+                log.exception("sound: could not open %s", ", ".join(wanted))
+                self._give_up(set(wanted) - set(self.active) or wanted, e)
+            return
+        if self.stream is None:
+            self.wake.wait()
+            self.wake.clear()
+            return
+        result = self.stream.read(BLOCK, 100)
+        for block in result.blocks:
+            self.sink(block.to_bytes())
+        failed = [self.active[h.target_index] for h in self.stream.input_handles()
+                  if h.participation_state.name == "FAILED"]
+        if result.reason.name in ("EOF", "FAILURE"):
+            failed = failed or self.active
+        if failed:
+            log.warning("sound: %s failed (%s %s)", ", ".join(failed), result.reason, result.failure)
+            self._recover(failed)
+
+    def _recover(self, failed):
+        """Once with the new default device, e.g. after a headset was unplugged; otherwise go on without."""
+        error = None
+        if time.monotonic() - self.reopened >= REOPEN_AFTER:
+            self.reopened = time.monotonic()
+            try:
+                self._replace(open_stream(self.active), self.active)
+                return
+            except Exception as e:
+                log.exception("sound: could not reopen %s", ", ".join(self.active))
+                error = e
+        self._give_up(failed, error)
+
+    def _replace(self, stream, names):
+        old, self.stream, self.active = self.stream, stream, names
+        log.info("sound: recording %s", ", ".join(names) or "nothing")
+        if old is not None:
+            try:
+                old.stop()
+            except Exception:
+                log.exception("sound: could not stop")
+
+    def _give_up(self, names, error):
+        with self.lock:
+            self.wanted = tuple(n for n in self.wanted if n not in names)
+        if names:
+            self.lost(tuple(names), error)

@@ -6,10 +6,13 @@ Not collected by a plain `pytest` (file name); run after building:
     uv run pytest -q tests/frozen_check.py
 """
 import os
+import plistlib
 import subprocess
 import sys
 import time
 from pathlib import Path
+
+import pytest
 
 from screenshot import VERSION
 from screenshot.core import config_dir
@@ -74,6 +77,21 @@ def test_frozen_app_starts_the_video_encoder(tmp_path):
     with av.open(str(tmp_path / "v.mp4")) as video:
         assert video.streams.video[0].codec_context.name == "h264"
         assert sum(1 for _ in video.decode(video=0)) == 30
+        assert video.streams.audio[0].codec_context.name == "aac"  # F-89
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux loads the sound server's library from the system")
+def test_frozen_app_leaves_the_sound_server_libraries_to_the_system():
+    # F-89: one from the build machine need not fit the sound server of the user
+    names = [p.name for p in (EXE.parent / "_internal").rglob("*.so*")]
+    assert names and not [n for n in names if n.startswith(("libpulse", "libpipewire"))]
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS only")
+def test_frozen_app_says_why_it_records_sound():
+    # F-89: without these texts macOS refuses the sound
+    info = plistlib.loads((EXE.parent.parent / "Info.plist").read_bytes())
+    assert info["NSMicrophoneUsageDescription"] and info["NSAudioCaptureUsageDescription"]
 
 
 def test_frozen_app_has_the_licence_files():

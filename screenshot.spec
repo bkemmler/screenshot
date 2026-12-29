@@ -22,4 +22,8 @@ coll = COLLECT(exe, a.binaries, a.datas, name="screenshot", upx=False)
 if sys.platform == "darwin":
     app = BUNDLE(coll, name="screenshot.app", version=version,
                  bundle_identifier="one.mqc.screenshot",  # stable identity for Screen Recording permission
-                 info_plist={"LSUIElement": True})  # tray only, no Dock icon
+                 info_plist={
+                     "LSUIElement": True,  # tray only, no Dock icon
+                     # F-89: without these texts macOS refuses the sound
+                     "NSMicrophoneUsageDescription": "screenshot records the microphone while it is switched on in a video recording.",
+                     "NSAudioCaptureUsageDescription": "screenshot records the system sound while it is switched on in a video recording."})

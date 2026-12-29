@@ -9,6 +9,7 @@ import pytest
 from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
 from screenshot import app as app_module
+from screenshot import editor as editor_module
 from screenshot.video import VideoWriter
 from test_app import FakeScreen, answer, make_app, pointer, select, tray_messages, wait_for
 
@@ -95,7 +96,7 @@ def test_writer_error_does_not_block_the_recording(qapp, tmp_path, caplog):
 
 @pytest.fixture
 def desk(qapp, tmp_path, monkeypatch):
-    """The app with one 800x600 screen, a clock set by hand, and the folders it opened."""
+    """The app with one 800x600 screen, and the videos it played."""
     screen = FakeScreen(0, QtGui.QColor(RED))
     screen.geometry = screen.availableGeometry = lambda: QtCore.QRect(0, 0, 800, 600)
     monkeypatch.setattr(app_module.QtGui.QGuiApplication, "screens", staticmethod(lambda: [screen]))
@@ -103,7 +104,7 @@ def desk(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr(app_module, "grab_region", lambda s, sel: s.grabWindow(0, *sel.getRect()))
     pointer(monkeypatch, 700, 500)
     opened = []
-    monkeypatch.setattr(app_module, "open_folder", opened.append)
+    monkeypatch.setattr(editor_module, "open_outside", opened.append)
     a = make_app(tmp_path, monkeypatch)
     messages = tray_messages(a, monkeypatch)
     yield types.SimpleNamespace(app=a, screen=screen, opened=opened, messages=messages, out=tmp_path / "out")
@@ -157,7 +158,7 @@ def test_video_of_a_region(desk, monkeypatch, caplog):
     assert video.path.parent == desk.out and video.path.name.endswith("_video.mp4")
     assert a.actions["video"].text() == "Stop video\tCtrl+Alt+V" and a.busy()
     c = video.control
-    assert c.isVisible() and not c.geometry().intersects(video.frame.geometry()) and c.marks == {}
+    assert c.isVisible() and not c.geometry().intersects(video.frame.geometry())
     assert c.label.text() == "0:00"
     wait_for(lambda: video.writer and video.writer.frames > 5)
     a.capture("region")  # everything else is blocked
@@ -166,8 +167,9 @@ def test_video_of_a_region(desk, monkeypatch, caplog):
     wait_for(lambda: c.label.text() == "0:01")
     a.hotkeys.triggered.emit("video")
     assert a.video is None and not c.isVisible() and not video.frame.isVisible()
-    assert a.actions["video"].text() == "Video\tCtrl+Alt+V" and not a.editor.isVisible()
-    assert desk.opened == [desk.out] and video.path.name in desk.messages[-1]
+    assert a.actions["video"].text() == "Video\tCtrl+Alt+V"
+    assert a.editor.isVisible() and a.editor.entry == video.path and desk.opened == []  # F-90
+    assert video.path.name in desk.messages[-1]
     frames, codec = read(video.path)
     assert codec == "h264" and frames[0][1].size() == QtCore.QSize(100, 60)  # H.264 needs even sizes
     assert 1.0 <= frames[-1][0] < 3 and near(frames[-1][1], 99, 59, RED)
@@ -262,7 +264,8 @@ def test_a_lost_screen_keeps_what_was_recorded(desk, monkeypatch, caplog):
     wait_for(lambda: video.writer and video.writer.frames > 5)
     monkeypatch.setattr(app_module, "grab_region", gone)
     wait_for(lambda: desk.app.video is None)
-    assert "recording failed" in caplog.text and len(read(video.path)[0]) > 5 and desk.opened == [desk.out]
+    assert "recording failed" in caplog.text and len(read(video.path)[0]) > 5
+    assert desk.app.editor.entry == video.path
 
 
 def test_a_full_disk_is_told(desk):
@@ -306,19 +309,107 @@ def test_quit_completes_the_video(desk):
     assert len(read(video.path)[0]) > 5
 
 
-def test_open_folder_on_linux_without_our_libraries(monkeypatch, tmp_path, caplog):
+# --- in the editor (F-90) ---------------------------------------------------------------------
+
+@pytest.fixture
+def shown(desk):
+    """An image, then a newer video, shown in the editor."""
+    desk.app.capture("fullscreen")
+    image = desk.app.editor.entry
+    video = desk.out / "2099-01-01_10-00-00_video.mp4"
+    writer = VideoWriter(video, 320, 200)
+    for ms, colour in ((0, BLUE), (500, GREEN)):
+        writer.add(fill(writer, colour), ms)
+    writer.close()
+    ed = desk.app.editor
+    ed.refresh_strip()
+    return types.SimpleNamespace(desk=desk, editor=ed, image=image, video=video)
+
+
+def strip_pos(ed, path):
+    ed.strip.doItemsLayout()
+    return next(ed.strip.visualItemRect(i).center() for i in map(ed.strip.item, range(ed.strip.count()))
+                if i.data(QtCore.Qt.ItemDataRole.UserRole) == str(path))
+
+
+def double_click(widget, pos):
+    """As a real one: press, release, double-click, release."""
+    QtTest.QTest.mouseClick(widget, QtCore.Qt.MouseButton.LeftButton, pos=pos)
+    QtTest.QTest.mouseDClick(widget, QtCore.Qt.MouseButton.LeftButton, pos=pos)
+
+
+def test_a_double_click_plays_the_video(shown):
+    ed, played = shown.editor, shown.desk.opened
+    item = next(i for i in map(ed.strip.item, range(ed.strip.count())) if i.toolTip() == shown.video.name)
+    assert item.text() == "10:00:00 video"
+    thumb = item.icon().pixmap(ed.strip.iconSize()).toImage()
+    assert near(thumb, 3, thumb.height() // 2, BLUE) and thumb.pixelColor(thumb.rect().center()).lightness() > 200
+    QtTest.QTest.mouseClick(ed.strip.viewport(), QtCore.Qt.MouseButton.LeftButton, pos=strip_pos(ed, shown.video))
+    assert ed.entry == shown.video and played == []  # one click shows it
+    assert near(ed.image, 5, 5, BLUE) and ed.image.pixelColor(160, 100).lightness() > 200  # the play sign
+    double_click(ed.view.viewport(), ed.view.viewport().rect().center())
+    assert played == [shown.video]
+    ed.open_entry(shown.image)
+    double_click(ed.strip.viewport(), strip_pos(ed, shown.image))
+    double_click(ed.view.viewport(), ed.view.viewport().rect().center())
+    assert played == [shown.video]
+    double_click(ed.strip.viewport(), strip_pos(ed, shown.video))  # opened by the first click
+    assert ed.entry == shown.video and played == [shown.video] * 2
+    ed.play_action.trigger()
+    assert played == [shown.video] * 3
+
+
+def test_a_video_cannot_be_edited(shown, monkeypatch):
+    ed = shown.editor
+    ed.set_tool("arrow")
+    assert not ed.play_action.isVisible()
+    ed.open_entry(shown.video)
+    assert ed.tool == "select" and ed.play_action.isVisible()
+    assert [n for n, act in ed.tool_actions.items() if act.isEnabled()] == ["select"]
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", lambda *_: pytest.fail("Save as"))
+    for action in (ed.copy, ed.save_as, ed.copy_text, ed.suggest_redactions):
+        ed.statusBar().clearMessage()
+        action()
+        assert "This is a video" in ed.statusBar().currentMessage()
+    ed.open_entry(shown.image)
+    assert all(act.isEnabled() for act in ed.tool_actions.values()) and not ed.play_action.isVisible()
+    assert sorted(p.name for p in shown.desk.out.iterdir()) == [shown.image.name, shown.video.name]
+
+
+def test_drag_and_delete_a_video(shown, monkeypatch):
+    ed, trashed = shown.editor, []
+    ed.open_entry(shown.video)
+    assert ed.drag_files(shown.video) == [shown.video]
+    monkeypatch.setattr(editor_module, "move_to_trash", lambda p: trashed.append(p) or p.unlink())
+    ed.delete_or_trash()
+    assert trashed == [shown.video] and ed.entry == shown.image
+
+
+def test_a_broken_video_is_told(shown):
+    broken = shown.desk.out / "2099-01-02_10-00-00_video.mp4"  # what a crash right after the start leaves
+    broken.write_bytes(b"")
+    ed = shown.editor
+    ed.refresh_strip()
+    ed.open_entry(broken)
+    assert ed.entry == shown.image and "Could not open" in shown.desk.app.box.text()
+
+
+def test_no_program_for_videos_is_told(shown, monkeypatch):
+    def missing(_):
+        raise FileNotFoundError("xdg-open")
+    monkeypatch.setattr(editor_module, "open_outside", missing)
+    shown.editor.open_entry(shown.video)
+    shown.editor.play()
+    assert "xdg-open" in shown.desk.app.box.text()
+
+
+def test_play_on_linux_without_our_libraries(monkeypatch, tmp_path):
     started = []
-    monkeypatch.setattr(app_module.sys, "platform", "linux")
-    monkeypatch.setattr(app_module.autostart, "program", lambda: "/apps/screenshot.AppImage")
+    monkeypatch.setattr(editor_module.sys, "platform", "linux")
+    monkeypatch.setattr(editor_module.autostart, "program", lambda: "/apps/screenshot.AppImage")
     monkeypatch.setenv("LD_LIBRARY_PATH", "/tmp/.mount/_internal")
     monkeypatch.delenv("LD_LIBRARY_PATH_ORIG", raising=False)
     monkeypatch.setattr(subprocess, "Popen", lambda args, **kw: started.append((args, kw)))
-    app_module.open_folder(tmp_path)
+    editor_module.open_outside(tmp_path / "v.mp4")
     (args, kw), = started
-    assert args == ["xdg-open", str(tmp_path)] and "LD_LIBRARY_PATH" not in kw["env"]
-
-    def missing(*_, **__):
-        raise FileNotFoundError("xdg-open")
-    monkeypatch.setattr(subprocess, "Popen", missing)
-    app_module.open_folder(tmp_path)
-    assert "could not open the folder" in caplog.text
+    assert args == ["xdg-open", str(tmp_path / "v.mp4")] and "LD_LIBRARY_PATH" not in kw["env"]
