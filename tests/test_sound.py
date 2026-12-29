@@ -290,7 +290,7 @@ def test_the_package_has_what_open_stream_uses():
         pytest.skip("would open real devices or ask for a permission")
     try:
         stream = sound_module.open_stream(("microphone", "system"))
-    except OSError:
+    except (OSError, RuntimeError):  # no sound server, or no libpulse as on GitHub's runners
         return
     result = stream.read(BLOCK, 100)
     assert result.reason.name and [h.target_index for h in stream.input_handles()] == [0, 1]
